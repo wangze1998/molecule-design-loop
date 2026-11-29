@@ -152,6 +152,82 @@ class RenderCandidateGalleryTest(unittest.TestCase):
             self.assertIn("Polymer map", html_text)
             self.assertIn("methyl side chain", html_text)
 
+    def test_polymer_overview_topology_and_3d(self) -> None:
+        import json
+
+        rows = [
+            {
+                "candidate_id": "blk",
+                "filter_decision": "pass",
+                "polymer_spec_json": json.dumps(
+                    {
+                        "topology": "block",
+                        "repeat_units": [
+                            {"label": "A", "name": "styrene", "smiles": "[*:1]CC([*:2])c1ccccc1"},
+                            {"label": "B", "name": "MMA", "smiles": "[*:1]CC(C)([*:2])C(=O)OC"},
+                        ],
+                        "ratio": "1:1",
+                        "dp": 50,
+                        "end_groups": {"alpha": "Bu", "omega": "-SH"},
+                    }
+                ),
+                "rdkit_display_smiles": "CCC(c1ccccc1)CC(C)(C)C(=O)OC",
+                "backbone_path_atoms": "0,1,2",
+            },
+            {
+                "candidate_id": "alt",
+                "filter_decision": "pass",
+                "polymer_topology": "alternating",
+                "repeat_units": "A=styrene:[*]CC([*])c1ccccc1;B=MAh:[*]C1C([*])C(=O)OC1=O",
+                "comonomer_ratio": "1:1",
+            },
+            {
+                "candidate_id": "grf",
+                "filter_decision": "pass",
+                "polymer_topology": "graft",
+                "repeat_units": "A:[*:1]CC(C)([*:2])C(=O)OC;B:[*:1]CCO[*:2]",
+            },
+        ]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            input_csv = Path(tmpdir) / "poly.csv"
+            output_html = Path(tmpdir) / "poly.html"
+            keys = sorted({key for row in rows for key in row})
+            with input_csv.open("w", newline="", encoding="utf-8") as handle:
+                writer = csv.DictWriter(handle, fieldnames=keys)
+                writer.writeheader()
+                writer.writerows(rows)
+            subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), str(input_csv), str(output_html), "--polymer-3d"],
+                check=True,
+                capture_output=True,
+                text=True,
+            )
+            text = output_html.read_text(encoding="utf-8")
+        self.assertIn("Polymer at a glance", text)
+        self.assertEqual(text.count('class="topology-bar"'), 3)
+        self.assertIn("DP</b> 50", text)
+        self.assertIn("A:B</b> 1:1", text)
+        self.assertIn("α Bu / ω -SH", text)
+        self.assertIn("#0072B2", text)  # unit A colour
+        self.assertIn("#E69F00", text)  # unit B colour
+        self.assertIn("A backbone, B grafts", text)
+        self.assertIn("A-B-A", text)  # alternating trimer sequence
+        self.assertEqual(text.count('class="mol3d-data"'), 3)
+        self.assertIn("3Dmol", text)
+        self.assertIn("Finite surrogate (RDKit/xTB check view)", text)
+        self.assertNotIn("missing_smiles", text)
+
+    def test_block_sequence_and_ratio_parsing(self) -> None:
+        sys.path.insert(0, str(SCRIPT_PATH.parent))
+        import render_candidate_gallery as rcg
+
+        weights, text = rcg.parse_ratio("A:B = 70:30", 2)
+        self.assertAlmostEqual(weights[0], 0.7)
+        self.assertEqual(text, "A:B = 70:30")
+        spec = {"units": [{}, {}], "topology": "block", "weights": [0.5, 0.5], "seed": 1}
+        self.assertEqual(rcg.topology_sequence(spec, 6), [0, 0, 0, 1, 1, 1])
+        self.assertEqual(rcg.parse_end_groups("alpha: Bu / omega: SH"), {"alpha": "Bu", "omega": "SH"})
+
 
 if __name__ == "__main__":
     unittest.main()

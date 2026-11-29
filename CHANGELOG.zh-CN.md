@@ -4,6 +4,22 @@
 
 ---
 
+## v0.7.0 — 2026-11-29
+
+聚合物看得懂。聚合物记录为「重复单元 + 元数据」，展示为拓扑珠子条加带括号的单体结构图，
+不再画一整条长链。
+
+### 变更
+
+- **聚合物画廊更易读。** 聚合物行改为「重复单元 + 元数据」描述（`polymer_topology`、`repeat_units`、
+  `comonomer_ratio`/`monomer_ratio`、`degree_of_polymerization`、`end_groups`、`bigsmiles`，或一列
+  `polymer_spec_json`），不再用一整条长链 SMILES。`render_candidate_gallery.py` 在每张聚合物卡片顶部
+  先画与单体颜色对应的拓扑珠子条（嵌段/交替/无规/梯度/接枝，含端基）、参数徽章，以及每个重复单元一张
+  带 `[ ]n` SRU 括号的结构图；长链 surrogate 图收进折叠的核对视图。可选 `--polymer-3d` 嵌入 3Dmol.js
+  三聚体/五聚体：主链及其 C=O 画粗棍、侧链画细棍，碳按单体着色、杂原子按元素着色；构象仅供展示。`build_candidates.py` 透传这些新列。
+
+---
+
 ## v0.6.0 — 2026-11-20
 
 审阅者可选。由谁审候选物、由谁查文献，现在由用户选定一次、每轮记录在案，绝不悄悄更换。

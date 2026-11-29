@@ -3,7 +3,7 @@ name: "molecule-design-loop"
 description: "Constraint-driven design loop for small molecules, polymers and materials. Use when the user asks to design molecules, ligands, inhibitors, hosts, catalysts, dyes, photoswitches, monomers, repeat units or copolymers against a written design spec; for SAR-guided analog series; or for an autonomous design round with literature grounding, RDKit filtering, synthesis-feasibility triage, structural review before calculation, optional xTB evidence, and scored iteration. Mines the user's Zotero library and searches current literature in parallel. Nickname: ArtArmAi. Triggers: ArtArmAi, molecule design loop, design a series, 分子设计, 设计一轮候选物, candidate generation, scaffold optimisation, polymer repeat-unit design."
 license: "MIT"
 metadata:
-  version: "0.6.0"
+  version: "0.7.0"
   requires: "Python 3.9+, RDKit; PyYAML for build_candidates.py"
 ---
 
@@ -117,7 +117,7 @@ output by hand. `--help` on any script lists its flags.
 | 4 | Deterministic filtering | — | `rdkit_filter_candidates.py` |
 | 5 | Synthesis-feasibility gate | [synthesis-gate-schema.md](references/synthesis-gate-schema.md) | — |
 | 5.5 | Prior-art / novelty check | [novelty-check-protocol.md](references/novelty-check-protocol.md) | `build_gemini_inputs.py --steps 5.5` |
-| 6 | Render the HTML gallery | [polymer-design-mode.md](references/polymer-design-mode.md) for polymers | `render_candidate_gallery.py` |
+| 6 | Render the HTML gallery | [polymer-design-mode.md](references/polymer-design-mode.md) for polymers (topology bar + monomer cards; `--polymer-3d` optional) | `render_candidate_gallery.py` |
 | 7 | **Stop. Get structural approval.** | [templates/xtb_approval_template.md](templates/xtb_approval_template.md) | `provenance.py verify` |
 | 8–9 | Select and run xTB jobs | [xtb-integrity-rules.md](references/xtb-integrity-rules.md) | — |
 | 9.5 | Result-to-claim audit | [claim-audit-protocol.md](references/claim-audit-protocol.md) | `build_gemini_inputs.py --steps 9.5` |
@@ -155,7 +155,9 @@ retrosynthesis engine and a price/toxicity database these are estimates, so labe
 them as estimates.
 
 **6–7 — Gallery and approval.** The gallery uses RDKit depictions, shows filter
-decisions, and keeps rejected candidates. It must exist before any xTB run. Then
+decisions, and keeps rejected candidates. Polymer rows are stored as repeat units plus
+metadata (topology, ratio, DP, end groups), never as one long-chain SMILES, and are shown
+as a topology bar above bracketed monomer drawings. It must exist before any xTB run. Then
 stop and ask. Do not start xTB until the user approves; record the approved ids in
 `DESIGN_LOOP_STATE.json`.
 

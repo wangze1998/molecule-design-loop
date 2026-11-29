@@ -36,12 +36,64 @@ Core rules:
 ## Polymer HTML view (mandatory for polymer runs)
 
 The HTML must present:
+- Topology bar, parameter badges and per-monomer bracket drawings (see "Gallery layout for polymer rows")
 - SRU bracket schematic as the first visual block
 - Repeat-unit handles explanation (`[*:1]`, `[*:2]`, main chain, side chains, solubilizing/steric groups)
 - Structure-property hypothesis and primary mechanism
 - Polymerization route and synthesis feasibility notes
 - Backbone direction, side-chain panels, and RDKit/xTB finite surrogate
 - Experimental priority, recommended experiments, and computational evidence limits
+
+## Structured polymer record (repeat units + metadata)
+
+Never encode a polymer as one long-chain SMILES. Store it as repeat units plus metadata,
+either in one `polymer_spec_json` column or in the flat columns in brackets:
+
+```json
+{
+  "topology": "block",                      // polymer_topology: homopolymer | random | block | alternating | gradient | graft
+  "repeat_units": [                          // repeat_units: "A=styrene:[*:1]CC([*:2])c1ccccc1;B=MMA:[*:1]CC(C)([*:2])C(=O)OC"
+    {"label": "A", "name": "styrene", "smiles": "[*:1]CC([*:2])c1ccccc1", "role": "backbone"},
+    {"label": "B", "name": "MMA",     "smiles": "[*:1]CC(C)([*:2])C(=O)OC"}
+  ],
+  "ratio": "1:1",                            // monomer_ratio or comonomer_ratio, e.g. "A:B = 70:30"
+  "dp": 50,                                  // degree_of_polymerization
+  "end_groups": {"alpha": "Bu", "omega": "-SH"},  // end_groups: "alpha: Bu / omega: -SH"
+  "bigsmiles": "{[][$]CC([$])c1ccccc1[]}",    // bigsmiles (annotation only)
+  "graft_every": 3                           // graft only: graft spacing in backbone units
+}
+```
+
+- Each repeat unit is a PSMILES-style fragment with exactly two handles, `[*:1]` (joins the
+  previous unit) and `[*:2]` (joins the next). Unmapped `[*]...[*]` is accepted and read in
+  written order.
+- `polymer_spec_json` wins over the flat columns. A row with only `repeat_unit_display_smiles`
+  is shown as a homopolymer.
+- BigSMILES is an annotation for humans and exchange; RDKit/xTB still get the finite surrogate.
+
+## Gallery layout for polymer rows
+
+`render_candidate_gallery.py` builds a "Polymer at a glance" block first, then the existing
+schematic/handles text, and moves the long-chain surrogate drawing into a collapsed
+"Finite surrogate (RDKit/xTB check view)" section:
+
+1. **Topology bar** — a bead schematic whose colours match the monomer cards: block
+   `[A-A-A]-[B-B-B]`, alternating `A-B-A-B`, random/gradient (seeded by `candidate_id`, counts
+   follow the ratio), graft (backbone row with hanging side-chain beads), grey α/ω end-group
+   beads. The bead order is a schematic, not a simulated sequence.
+2. **Badges** — `Topology | DP | A:B ratio | End groups | BigSMILES`.
+3. **Monomer cards** — one RDKit drawing per repeat unit with SRU `[ ]n` brackets across the
+   handle bonds; unit A always blue `#0072B2`, B orange `#E69F00`, then green, purple, sky,
+   vermillion (Okabe-Ito, colour-blind safe).
+4. **Optional 3D** (`--polymer-3d`, `--oligomer-length 3|5`) — a 3Dmol.js viewer of an H-capped
+   trimer/pentamer joined `[*:2]→[*:1]` (block: around the junction; graft: backbone only),
+   ETKDG + MMFF geometry, main chain as thick sticks, side chains as thin pale sticks, coloured
+   by monomer. It loads 3Dmol.js from a CDN; the 2D views work offline. This geometry is a
+   display aid only, never the approved RDKit/xTB surrogate. Never render a full-length chain.
+
+Considered and not adopted by default: an embedded Ketcher macromolecule editor (a full web
+app, too heavy for a single static file; fine as a user-side tool) and the `psmiles` Python
+package (would add a dependency; the PSMILES notation itself is used).
 
 ## Representation rules
 

@@ -6,16 +6,37 @@ from __future__ import annotations
 import argparse
 import csv
 import html
+import json
+import random
 import re
+import zlib
 from pathlib import Path
 
-from rdkit import Chem
+from rdkit import Chem, Geometry, RDLogger
+from rdkit.Chem import AllChem, rdDepictor
 from rdkit.Chem.Draw import rdMolDraw2D
+
+RDLogger.DisableLog("rdApp.*")
 
 
 BACKBONE_COLOR = (0.12, 0.44, 0.37)
 SIDE_CHAIN_COLOR = (0.82, 0.46, 0.18)
 CONNECTION_COLOR = (0.78, 0.12, 0.18)
+
+# Fixed, colour-blind-safe monomer colours (Okabe-Ito). Unit A is always blue,
+# unit B always orange, and so on, in the topology bar, the monomer cards and 3D.
+MONOMER_COLORS = ["#0072B2", "#E69F00", "#009E73", "#CC79A7", "#56B4E9", "#D55E00"]
+END_GROUP_COLOR = "#8a877c"
+HETERO_COLORS = {"O": "#E03C31", "N": "#2F5BD3", "S": "#C9A400", "P": "#E08A00", "F": "#3FA34D", "Cl": "#3FA34D", "Br": "#8B3A2B", "I": "#6A2C91"}
+TOPOLOGY_ALIASES = {
+    "homo": "homopolymer", "homopolymer": "homopolymer",
+    "random": "random", "statistical": "random", "stat": "random",
+    "block": "block", "diblock": "block", "triblock": "block",
+    "alternating": "alternating", "alt": "alternating",
+    "gradient": "gradient", "tapered": "gradient",
+    "graft": "graft", "brush": "graft", "comb": "graft",
+}
+THREE_D_CDN = "https://cdn.jsdelivr.net/npm/3dmol@2.4.0/build/3Dmol-min.js"
 
 
 def parse_args() -> argparse.Namespace:
@@ -24,6 +45,19 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("output_html", help="Standalone HTML gallery output")
     parser.add_argument("--title", default="Molecule Design Candidate Gallery")
     parser.add_argument("--limit", type=int, default=None, help="Optional max rows to render")
+    parser.add_argument(
+        "--polymer-3d",
+        action="store_true",
+        help="Embed a 3Dmol.js viewer of a short display oligomer for polymer rows "
+        "(loads 3Dmol.js from a CDN; the static 2D views work offline)",
+    )
+    parser.add_argument(
+        "--oligomer-length",
+        type=int,
+        choices=(3, 5),
+        default=3,
+        help="Repeat units in the 3D display oligomer (trimer or pentamer)",
+    )
     return parser.parse_args()
 
 
@@ -211,7 +245,7 @@ def polymer_guide(row: dict[str, str]) -> str:
     return '<section class="polymer-guide"><h3>Polymer map</h3><dl>' + "".join(items) + "</dl></section>"
 
 
-def sru_bracket_view(row: dict[str, str]) -> str:
+def sru_bracket_view(row: dict[str, str], show_figure: bool = True) -> str:
     schematic = (row.get("sru_bracket_schematic") or "").strip()
     handles = (row.get("repeat_unit_handles_explanation") or "").strip()
     repeat_smiles = choose_repeat_unit_smiles(row)
@@ -231,6 +265,10 @@ def sru_bracket_view(row: dict[str, str]) -> str:
             caption_lines.append(side_text)
         caption = "\n".join(caption_lines)
     repeat_unit_html = ""
+    if not show_figure:
+        if not schematic and not handles:
+            return ""
+        repeat_smiles = ""
     if repeat_smiles:
         repeat_unit_html = (
             '<figure class="repeat-unit-figure">'
@@ -365,6 +403,522 @@ def polymer_depiction_packet(row: dict[str, str], smiles: str) -> str:
     )
 
 
+# --------------------------------------------------------------------------
+# Polymer overview: repeat units + metadata instead of one long-chain drawing.
+# --------------------------------------------------------------------------
+
+
+def _first(row: dict[str, str], *keys: str) -> str:
+    for key in keys:
+        value = (row.get(key) or "").strip()
+        if value:
+            return value
+    return ""
+
+
+def normalise_topology(value: str) -> str:
+    key = re.sub(r"[^a-z]", "", (value or "").lower())
+    return TOPOLOGY_ALIASES.get(key, key)
+
+
+def parse_repeat_units(value) -> list[dict[str, str]]:
+    """Accept a JSON list of {label, smiles, name, role} or `A:SMILES;B:SMILES`."""
+    units: list[dict[str, str]] = []
+    if isinstance(value, list):
+        for index, item in enumerate(value):
+            if isinstance(item, str):
+                item = {"smiles": item}
+            if not isinstance(item, dict) or not str(item.get("smiles", "")).strip():
+                continue
+            units.append(
+                {
+                    "label": str(item.get("label") or chr(ord("A") + index)),
+                    "smiles": str(item["smiles"]).strip(),
+                    "name": str(item.get("name") or ""),
+                    "role": str(item.get("role") or ""),
+                }
+            )
+        return units
+    for index, (label, smiles) in enumerate(parse_side_chain_fragments(value or "")):
+        if label.startswith("side_chain_"):
+            label = chr(ord("A") + index)
+        name = ""
+        if "=" in label:
+            label, name = (part.strip() for part in label.split("=", 1))
+        units.append({"label": label, "smiles": smiles, "name": name, "role": ""})
+    return units
+
+
+def parse_ratio(value, count: int) -> tuple[list[float], str]:
+    """`1:1`, `A:B = 70:30`, `[3, 1]` -> normalised weights plus display text."""
+    if isinstance(value, (list, tuple)):
+        numbers = [float(x) for x in value]
+        text = ":".join(f"{x:g}" for x in numbers)
+    else:
+        text = str(value or "").strip()
+        numeric_part = text.split("=", 1)[1] if "=" in text else text
+        numbers = [float(x) for x in re.findall(r"\d+(?:\.\d+)?", numeric_part)]
+    if count <= 0:
+        return [], text
+    if len(numbers) != count or sum(numbers) <= 0:
+        return [1.0 / count] * count, text
+    total = sum(numbers)
+    return [x / total for x in numbers], text
+
+
+def parse_end_groups(value) -> dict[str, str]:
+    if isinstance(value, dict):
+        return {
+            "alpha": str(value.get("alpha") or value.get("start") or value.get("head") or ""),
+            "omega": str(value.get("omega") or value.get("end") or value.get("tail") or ""),
+        }
+    text = str(value or "").strip()
+    if not text:
+        return {"alpha": "", "omega": ""}
+    parts = [part.strip() for part in re.split(r"\s*(?:;|\||/)\s*", text) if part.strip()]
+    found = {"alpha": "", "omega": ""}
+    for part in parts:
+        match = re.match(r"(?i)(alpha|α|start|head|omega|ω|end|tail)\s*[:=]\s*(.+)", part)
+        if match:
+            slot = "alpha" if match.group(1).lower() in {"alpha", "α", "start", "head"} else "omega"
+            found[slot] = match.group(2).strip()
+    if found["alpha"] or found["omega"]:
+        return found
+    if len(parts) >= 2:
+        return {"alpha": parts[0], "omega": parts[1]}
+    return {"alpha": "", "omega": parts[0]}
+
+
+def polymer_spec(row: dict[str, str]) -> dict | None:
+    """Structured polymer description from `polymer_spec_json` or flat columns.
+
+    Returns None when the row carries no repeat unit, so small-molecule rows and
+    legacy polymer rows without unit data keep their old layout.
+    """
+    data: dict = {}
+    raw_json = (row.get("polymer_spec_json") or "").strip()
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if isinstance(loaded, dict):
+                data = loaded
+        except json.JSONDecodeError:
+            data = {"_json_error": "polymer_spec_json does not parse as JSON"}
+
+    units = parse_repeat_units(data.get("repeat_units") or _first(row, "repeat_units"))
+    if not units:
+        fallback = choose_repeat_unit_smiles(row)
+        if fallback:
+            units = [{"label": "A", "smiles": fallback, "name": "", "role": ""}]
+    if not units:
+        return None
+    for index, unit in enumerate(units):
+        unit["color"] = MONOMER_COLORS[index % len(MONOMER_COLORS)]
+
+    topology_raw = str(data.get("topology") or _first(row, "polymer_topology") or "")
+    topology = normalise_topology(topology_raw) or ("homopolymer" if len(units) == 1 else "random")
+    weights, ratio_text = parse_ratio(
+        data.get("ratio") if data.get("ratio") not in (None, "") else _first(row, "monomer_ratio", "comonomer_ratio"),
+        len(units),
+    )
+    dp = str(data.get("dp") or data.get("DP") or _first(row, "degree_of_polymerization", "dp") or "")
+    end_groups = parse_end_groups(data.get("end_groups") or _first(row, "end_groups", "end_group_model"))
+    bigsmiles = str(data.get("bigsmiles") or _first(row, "bigsmiles") or "")
+    if not bigsmiles and (row.get("polymer_notation") or "").strip().startswith("{"):
+        bigsmiles = row["polymer_notation"].strip()
+    graft_every = data.get("graft_every") or _first(row, "graft_every")
+    return {
+        "units": units,
+        "topology": topology,
+        "topology_raw": topology_raw,
+        "weights": weights,
+        "ratio_text": ratio_text,
+        "dp": dp,
+        "end_groups": end_groups,
+        "bigsmiles": bigsmiles,
+        "graft_every": int(graft_every) if str(graft_every or "").isdigit() else 0,
+        "seed": zlib.crc32((row.get("candidate_id") or "").encode("utf-8")),
+        "warning": data.get("_json_error", ""),
+    }
+
+
+def _counts(weights: list[float], total: int) -> list[int]:
+    raw = [w * total for w in weights]
+    counts = [max(1, int(round(x))) if w > 0 else 0 for x, w in zip(raw, weights)]
+    while sum(counts) > total:
+        counts[counts.index(max(counts))] -= 1
+    while sum(counts) < total:
+        counts[counts.index(min(counts))] += 1
+    return counts
+
+
+def topology_sequence(spec: dict, length: int = 12) -> list[int]:
+    """Representative unit order for the schematic (not a simulated chain)."""
+    n_units = len(spec["units"])
+    topology = spec["topology"]
+    if n_units == 1 or topology == "homopolymer":
+        return [0] * length
+    if topology == "alternating":
+        return [i % n_units for i in range(length)]
+    counts = _counts(spec["weights"], length)
+    ordered = [index for index, count in enumerate(counts) for _ in range(count)]
+    rng = random.Random(spec["seed"])
+    if topology == "block":
+        return ordered
+    if topology == "gradient":
+        keyed = [(pos + rng.uniform(-length / 4, length / 4), unit) for pos, unit in enumerate(ordered)]
+        return [unit for _, unit in sorted(keyed)]
+    rng.shuffle(ordered)
+    return ordered
+
+
+def _svg_text(x: float, y: float, text: str, anchor: str = "middle", size: int = 11) -> str:
+    return (
+        f'<text x="{x:.1f}" y="{y:.1f}" text-anchor="{anchor}" font-size="{size}" '
+        f'fill="currentColor">{html.escape(text)}</text>'
+    )
+
+
+def topology_bar_svg(spec: dict) -> str:
+    """Minimal bead schematic whose colours match the monomer cards below it."""
+    units = spec["units"]
+    bead, gap = 20, 4
+    alpha = spec["end_groups"]["alpha"]
+    omega = spec["end_groups"]["omega"]
+    parts: list[str] = []
+
+    if spec["topology"] == "graft" and len(units) >= 2:
+        n_backbone = 10
+        every = spec["graft_every"] or 3
+        x0, y0 = 40, 14
+        width = x0 * 2 + n_backbone * (bead + gap)
+        height = y0 + bead + 3 * (bead + gap) + 18
+        parts.append(
+            f'<line x1="{x0 - 10}" y1="{y0 + bead / 2}" x2="{x0 + n_backbone * (bead + gap)}" '
+            f'y2="{y0 + bead / 2}" stroke="{units[0]["color"]}" stroke-width="3"/>'
+        )
+        for i in range(n_backbone):
+            x = x0 + i * (bead + gap)
+            if i % every == 1:
+                cx = x + bead / 2
+                parts.append(
+                    f'<line x1="{cx}" y1="{y0 + bead}" x2="{cx}" y2="{y0 + bead + 3 * (bead + gap)}" '
+                    f'stroke="{units[1]["color"]}" stroke-width="3"/>'
+                )
+                for k in range(3):
+                    parts.append(
+                        f'<rect x="{x + 3}" y="{y0 + bead + gap + k * (bead + gap)}" width="{bead - 6}" '
+                        f'height="{bead - 6}" rx="4" fill="{units[1]["color"]}"/>'
+                    )
+            parts.append(
+                f'<rect x="{x}" y="{y0}" width="{bead}" height="{bead}" rx="5" fill="{units[0]["color"]}"/>'
+            )
+        caption = f"{units[0]['label']} backbone, {units[1]['label']} grafts"
+        parts.append(_svg_text(width / 2, height - 4, caption))
+        return (
+            f'<svg class="topology-bar" viewBox="0 0 {width} {height}" role="img" '
+            f'aria-label="graft topology schematic">{"".join(parts)}</svg>'
+        )
+
+    sequence = topology_sequence(spec)
+    x = 8
+    y = 12
+    if alpha:
+        parts.append(f'<circle cx="{x + 8}" cy="{y + bead / 2}" r="8" fill="{END_GROUP_COLOR}"/>')
+        parts.append(_svg_text(2, y + bead + 16, f"α {alpha}"[:24], anchor="start", size=10))
+        x += 22
+    previous = None
+    for unit_index in sequence:
+        if spec["topology"] == "block" and previous is not None and unit_index != previous:
+            parts.append(
+                f'<line x1="{x}" y1="{y + bead / 2}" x2="{x + 10}" y2="{y + bead / 2}" '
+                f'stroke="currentColor" stroke-width="2"/>'
+            )
+            x += 14
+        parts.append(
+            f'<rect x="{x}" y="{y}" width="{bead}" height="{bead}" rx="5" '
+            f'fill="{units[unit_index]["color"]}"><title>{html.escape(units[unit_index]["label"])}</title></rect>'
+        )
+        x += bead + gap
+        previous = unit_index
+    omega_x = None
+    if omega:
+        parts.append(f'<circle cx="{x + 8}" cy="{y + bead / 2}" r="8" fill="{END_GROUP_COLOR}"/>')
+        x += 22
+        omega_x = x
+    width = x + 8
+    if omega_x is not None:
+        parts.append(_svg_text(width - 2, y + bead + 16, f"ω {omega}"[:24], anchor="end", size=10))
+    height = y + bead + (22 if (alpha or omega) else 8)
+    return (
+        f'<svg class="topology-bar" viewBox="0 0 {width} {height}" role="img" '
+        f'aria-label="{html.escape(spec["topology"])} topology schematic">{"".join(parts)}</svg>'
+    )
+
+
+def sru_bracket_svg(smiles: str, width: int = 300, height: int = 210) -> str:
+    """Draw one repeat unit with RDKit SRU brackets ( [ ... ]n ) across its handles."""
+    mol = Chem.MolFromSmiles(smiles) if smiles else None
+    if mol is None:
+        return '<div class="invalid-mol">Invalid repeat-unit SMILES</div>'
+    dummies = [atom.GetIdx() for atom in mol.GetAtoms() if atom.GetAtomicNum() == 0]
+    if not dummies:
+        return molecule_svg(smiles, width=width, height=height)
+    rdDepictor.Compute2DCoords(mol)
+    conf = mol.GetConformer()
+    sgroup = Chem.CreateMolSubstanceGroup(mol, "SRU")
+    for atom in mol.GetAtoms():
+        if atom.GetAtomicNum() != 0:
+            sgroup.AddAtomWithIdx(atom.GetIdx())
+    for bond in mol.GetBonds():
+        begin, end = bond.GetBeginAtomIdx(), bond.GetEndAtomIdx()
+        if (begin in dummies) == (end in dummies):
+            continue
+        sgroup.AddBondWithIdx(bond.GetIdx())
+        p, q = conf.GetAtomPosition(begin), conf.GetAtomPosition(end)
+        mx, my = (p.x + q.x) / 2, (p.y + q.y) / 2
+        dx, dy = q.x - p.x, q.y - p.y
+        length = (dx * dx + dy * dy) ** 0.5 or 1.0
+        nx, ny = -dy / length * 0.55, dx / length * 0.55
+        sgroup.AddBracket(
+            [
+                Geometry.Point3D(mx + nx, my + ny, 0),
+                Geometry.Point3D(mx - nx, my - ny, 0),
+                Geometry.Point3D(0, 0, 0),
+            ]
+        )
+    sgroup.SetProp("LABEL", "n")
+    drawer = rdMolDraw2D.MolDraw2DSVG(width, height)
+    options = drawer.drawOptions()
+    options.padding = 0.12
+    options.clearBackground = False
+    options.annotationFontScale = 1.0
+    for idx in dummies:
+        options.atomLabels[idx] = " "
+    rdMolDraw2D.PrepareAndDrawMolecule(drawer, mol)
+    drawer.FinishDrawing()
+    return drawer.GetDrawingText().replace("svg:", "")
+
+
+def polymer_badges(spec: dict) -> str:
+    topology = spec["topology"] or "unspecified"
+    items = [("Topology", topology.capitalize())]
+    if spec["dp"]:
+        items.append(("DP", spec["dp"]))
+    if len(spec["units"]) > 1:
+        labels = ":".join(unit["label"] for unit in spec["units"])
+        ratio = spec["ratio_text"].split("=", 1)[-1].strip() if spec["ratio_text"] else "not given"
+        items.append((labels, ratio))
+    ends = spec["end_groups"]
+    if ends["alpha"] or ends["omega"]:
+        items.append(("End groups", f"α {ends['alpha'] or '?'} / ω {ends['omega'] or '?'}"))
+    chips = "".join(
+        f'<span class="pbadge"><b>{html.escape(label)}</b> {html.escape(value)}</span>' for label, value in items
+    )
+    if spec["bigsmiles"]:
+        chips += f'<span class="pbadge mono"><b>BigSMILES</b> {html.escape(spec["bigsmiles"])}</span>'
+    return f'<div class="pbadges">{chips}</div>'
+
+
+def monomer_cards(spec: dict) -> str:
+    cards = []
+    for unit in spec["units"]:
+        mol = Chem.MolFromSmiles(unit["smiles"])
+        wide = mol is not None and mol.GetNumHeavyAtoms() > 35
+        title = unit["label"] + (f" · {unit['name']}" if unit["name"] else "")
+        role = f'<span class="unit-role">{html.escape(unit["role"])}</span>' if unit["role"] else ""
+        cards.append(
+            f'<figure class="unit-card{" wide" if wide else ""}" style="--unit:{unit["color"]}">'
+            f'<figcaption><span class="unit-chip"></span>{html.escape(title)}{role}</figcaption>'
+            f"{sru_bracket_svg(unit['smiles'], *((620, 360) if wide else (300, 210)))}"
+            f'<p class="smiles">{html.escape(unit["smiles"])}</p>'
+            "</figure>"
+        )
+    return '<div class="unit-grid">' + "".join(cards) + "</div>"
+
+
+def polymer_overview(row: dict[str, str], spec: dict, viewer_html: str = "") -> str:
+    warning = f'<p class="spec-warning">{html.escape(spec["warning"])}</p>' if spec["warning"] else ""
+    return (
+        '<section class="polymer-overview">'
+        "<h3>Polymer at a glance</h3>"
+        f"{warning}"
+        f'<div class="topology-wrap">{topology_bar_svg(spec)}</div>'
+        f"{polymer_badges(spec)}"
+        f"{monomer_cards(spec)}"
+        f"{viewer_html}"
+        '<p class="overview-note">Bead order is a schematic of the topology and ratio, not a '
+        "simulated sequence. Each card shows one repeat unit; [ ]n brackets mark where it joins "
+        "the next unit.</p>"
+        "</section>"
+    )
+
+
+# ---------------------------- 3D display oligomer ----------------------------
+
+
+def _tint(hex_color: str, amount: float = 0.55) -> str:
+    r, g, b = (int(hex_color[i : i + 2], 16) for i in (1, 3, 5))
+    mix = [round(c + (255 - c) * amount) for c in (r, g, b)]
+    return "#" + "".join(f"{c:02x}" for c in mix)
+
+
+def build_display_oligomer(spec: dict, length: int) -> dict | None:
+    """H-capped oligomer of `length` units joined [*:2] -> [*:1], with a 3D embed.
+
+    Display only: the computational surrogate for RDKit/xTB stays the approved
+    `oligomer_model_smiles`, which may use real end groups.
+    """
+    units = spec["units"]
+    if spec["topology"] == "graft":
+        sequence = [0] * length  # backbone only; grafts are shown in the 2D schematic
+    else:
+        sequence = topology_sequence(spec, length=max(length, 12))
+        if spec["topology"] == "block" and len(units) > 1:
+            middle = len(sequence) // 2
+            start = max(0, middle - length // 2)
+            sequence = sequence[start : start + length]
+        else:
+            sequence = sequence[:length]
+    pieces = []
+    for position, unit_index in enumerate(sequence):
+        mol = Chem.MolFromSmiles(units[unit_index]["smiles"])
+        if mol is None:
+            return None
+        maps = sorted({a.GetAtomMapNum() for a in mol.GetAtoms() if a.GetAtomicNum() == 0})
+        dummies = [a for a in mol.GetAtoms() if a.GetAtomicNum() == 0]
+        if len(dummies) != 2:
+            return None
+        head, tail = (dummies if maps != [1, 2] else sorted(dummies, key=lambda a: a.GetAtomMapNum()))
+        head.SetAtomMapNum(1000 + position)
+        tail.SetAtomMapNum(1000 + position + 1)
+        for atom in mol.GetAtoms():
+            atom.SetIntProp("unit_index", unit_index)
+            atom.SetIntProp("position", position)
+        pieces.append(mol)
+    combined = pieces[0]
+    for piece in pieces[1:]:
+        combined = Chem.CombineMols(combined, piece)
+    params = Chem.MolzipParams()
+    params.label = Chem.MolzipLabel.AtomMapNumber
+    zipped = Chem.RWMol(Chem.molzip(combined, params))
+    ends = []
+    for atom in zipped.GetAtoms():
+        if atom.GetAtomicNum() == 0:
+            ends.append(atom.GetNeighbors()[0].GetIdx())
+            atom.SetAtomicNum(1)
+            atom.SetAtomMapNum(0)
+            atom.SetIsotope(0)
+    if len(ends) != 2:
+        return None
+    for idx in ends:
+        zipped.GetAtomWithIdx(idx).SetIntProp("chain_end", 1)
+    mol = Chem.RemoveHs(zipped.GetMol())
+    try:
+        Chem.SanitizeMol(mol)
+    except Exception:  # noqa: BLE001 - any sanitisation failure means no 3D view
+        return None
+    end_atoms = [a.GetIdx() for a in mol.GetAtoms() if a.HasProp("chain_end")]
+    if len(end_atoms) == 2 and end_atoms[0] != end_atoms[1]:
+        backbone = list(Chem.GetShortestPath(mol, end_atoms[0], end_atoms[1]))
+    else:
+        backbone = end_atoms
+    molh = Chem.AddHs(mol)
+    # Long flexible oligomers with stereocentres often fail ETKDG's first try;
+    # random starting coordinates and a few seeds fix almost all of them.
+    embedded = False
+    for seed, random_coords in ((0xF00D, False), (0xF00D, True), (7, True), (42, True)):
+        params3d = AllChem.ETKDGv3()
+        params3d.randomSeed = seed
+        params3d.useRandomCoords = random_coords
+        params3d.maxIterations = 2000
+        if AllChem.EmbedMolecule(molh, params3d) == 0:
+            embedded = True
+            break
+    if not embedded:
+        return None
+    try:
+        AllChem.MMFFOptimizeMolecule(molh, maxIters=500)
+    except Exception:  # noqa: BLE001 - keep the ETKDG geometry
+        pass
+    heavy = Chem.RemoveHs(molh)
+    backbone_set = set(backbone)
+    # A carbonyl O (or =N, =S) double-bonded to a main-chain atom belongs to the
+    # main-chain drawing, e.g. the amide C=O of a polypeptide backbone.
+    for idx in list(backbone_set):
+        for bond in heavy.GetAtomWithIdx(idx).GetBonds():
+            other = bond.GetOtherAtom(heavy.GetAtomWithIdx(idx))
+            if bond.GetBondType() == Chem.BondType.DOUBLE and other.GetDegree() == 1:
+                backbone_set.add(other.GetIdx())
+    colors = []
+    for atom in heavy.GetAtoms():
+        # Carbons carry the monomer colour; heteroatoms keep element colours so
+        # O, N and S stay recognisable (the "colour carbons by chain" convention).
+        if atom.GetSymbol() in HETERO_COLORS:
+            color = HETERO_COLORS[atom.GetSymbol()]
+        elif atom.HasProp("unit_index"):
+            color = units[atom.GetIntProp("unit_index")]["color"]
+        else:
+            color = END_GROUP_COLOR
+        colors.append(color if atom.GetIdx() in backbone_set else _tint(color, 0.35))
+    return {
+        "molblock": Chem.MolToMolBlock(heavy),
+        "backbone": sorted(backbone_set),
+        "colors": colors,
+        "sequence": "-".join(units[i]["label"] for i in sequence),
+        "length": len(sequence),
+    }
+
+
+def viewer_block(candidate_id: str, oligomer: dict | None, length: int) -> str:
+    if oligomer is None:
+        return (
+            '<p class="overview-note">3D display oligomer not built: each repeat unit needs '
+            "exactly two handles ([*:1], [*:2]) and an embeddable geometry.</p>"
+        )
+    payload = json.dumps(
+        {"molblock": oligomer["molblock"], "backbone": oligomer["backbone"], "colors": oligomer["colors"]}
+    ).replace("</", "<\\/")
+    safe_id = re.sub(r"[^A-Za-z0-9_-]", "_", candidate_id)
+    return (
+        '<div class="viewer-wrap">'
+        f'<h4>3D display {"trimer" if length == 3 else "pentamer"} '
+        f'<span class="mono">{html.escape(oligomer["sequence"])}</span></h4>'
+        f'<div class="mol3d" id="mol3d_{safe_id}"><span class="mol3d-fallback">3D viewer needs '
+        "3Dmol.js (online). The 2D views above are complete without it.</span></div>"
+        f'<script type="application/json" class="mol3d-data" data-target="mol3d_{safe_id}">{payload}</script>'
+        '<p class="overview-note">Thick sticks = main chain (with its C=O); thin pale sticks = side chains; '
+        "carbon colours follow the monomer cards, O red, N blue, S yellow. H-capped ETKDG/MMFF display geometry only, not the "
+        "approved RDKit/xTB surrogate.</p>"
+        "</div>"
+    )
+
+
+VIEWER_SCRIPT = """
+<script src="%s"></script>
+<script>
+(function () {
+  if (typeof $3Dmol === "undefined") { return; }
+  document.querySelectorAll("script.mol3d-data").forEach(function (node) {
+    var data = JSON.parse(node.textContent);
+    var target = document.getElementById(node.dataset.target);
+    if (!target) { return; }
+    target.innerHTML = "";
+    var viewer = $3Dmol.createViewer(target, {backgroundColor: "white"});
+    viewer.addModel(data.molblock, "sdf");
+    var colour = function (atom) { return data.colors[atom.index] || "#999999"; };
+    viewer.setStyle({}, {stick: {radius: 0.09, colorfunc: colour}});
+    if (data.backbone.length) {
+      viewer.setStyle({index: data.backbone}, {stick: {radius: 0.32, colorfunc: colour}});
+    }
+    viewer.zoomTo();
+    viewer.render();
+  });
+})();
+</script>
+""" % THREE_D_CDN
+
+
 def has_polymer_map(row: dict[str, str]) -> bool:
     keys = {
         "polymer_notation",
@@ -381,11 +935,15 @@ def has_polymer_map(row: dict[str, str]) -> bool:
         "side_chain_attachment_atoms",
         "side_chain_fragment_smiles",
         "side_chain_descriptions",
+        "polymer_spec_json",
+        "repeat_units",
+        "polymer_topology",
+        "bigsmiles",
     }
     return any((row.get(key) or "").strip() for key in keys)
 
 
-def candidate_card(row: dict[str, str]) -> str:
+def candidate_card(row: dict[str, str], polymer_3d: bool = False, oligomer_length: int = 3) -> str:
     candidate_id = row.get("candidate_id") or "unknown_candidate"
     smiles = choose_smiles(row)
     decision = row.get("filter_decision") or "unreviewed"
@@ -395,14 +953,34 @@ def candidate_card(row: dict[str, str]) -> str:
     rationale = row.get("rationale") or "n/a"
     is_polymer = has_polymer_map(row)
     top_mol = "" if is_polymer else f'<div class="mol">{molecule_svg(smiles)}</div>'
+    spec = polymer_spec(row) if is_polymer else None
+    overview = ""
+    surrogate = polymer_depiction_packet(row, smiles)
+    if spec is not None:
+        viewer = ""
+        if polymer_3d:
+            viewer = viewer_block(candidate_id, build_display_oligomer(spec, oligomer_length), oligomer_length)
+        overview = polymer_overview(row, spec, viewer)
+        if surrogate:
+            # The long-chain drawing is a checking view, not the human explanation.
+            surrogate = (
+                '<details class="surrogate"><summary>Finite surrogate (RDKit/xTB check view)</summary>'
+                f"{surrogate}</details>"
+            )
 
+    smiles_line = (
+        ""
+        if spec is not None and not smiles
+        else f'<p class="smiles">{html.escape(smiles or "missing_smiles")}</p>'
+    )
     return (
         '<article class="card">'
         f"{top_mol}"
         '<div class="card-body">'
         f"<h2>{html.escape(candidate_id)}</h2>"
-        f"{sru_bracket_view(row)}"
-        f"<p class=\"smiles\">{html.escape(smiles or 'missing_smiles')}</p>"
+        f"{overview}"
+        f"{sru_bracket_view(row, show_figure=spec is None)}"
+        f"{smiles_line}"
         '<div class="badges">'
         f"{badge('filter_decision', decision)}"
         f"{badge('target_constraint', target_constraint)}"
@@ -410,7 +988,7 @@ def candidate_card(row: dict[str, str]) -> str:
         "</div>"
         f"<p><strong>Filter reason:</strong> {html.escape(reason)}</p>"
         f"<p><strong>Rationale:</strong> {html.escape(rationale)}</p>"
-        f"{polymer_depiction_packet(row, smiles)}"
+        f"{surrogate}"
         f"{polymer_guide(row)}"
         '<details><summary>All metadata</summary>'
         '<table class="meta-table"><tbody>'
@@ -421,11 +999,17 @@ def candidate_card(row: dict[str, str]) -> str:
     )
 
 
-def render_html(rows: list[dict[str, str]], title: str) -> str:
+def render_html(
+    rows: list[dict[str, str]],
+    title: str,
+    polymer_3d: bool = False,
+    oligomer_length: int = 3,
+) -> str:
     total = len(rows)
     passed = sum(1 for row in rows if (row.get("filter_decision") or "") == "pass")
     rejected = sum(1 for row in rows if (row.get("filter_decision") or "") == "reject")
-    cards = "".join(candidate_card(row) for row in rows)
+    cards = "".join(candidate_card(row, polymer_3d, oligomer_length) for row in rows)
+    viewer_script = VIEWER_SCRIPT if polymer_3d and "mol3d-data" in cards else ""
 
     return f"""<!doctype html>
 <html lang="en">
@@ -534,6 +1118,123 @@ def render_html(rows: list[dict[str, str]], title: str) -> str:
       border: 1px solid var(--line);
       background: #f5f1e5;
       font-size: 13px;
+    }}
+    .polymer-overview {{
+      margin: 0 0 14px;
+      padding: 14px;
+      border: 2px solid var(--accent);
+      border-radius: 8px;
+      background: #fbfdfb;
+    }}
+    .polymer-overview h3 {{
+      margin: 0 0 10px;
+      font-size: 15px;
+      color: var(--accent);
+    }}
+    .topology-wrap {{
+      overflow-x: auto;
+      color: var(--ink);
+    }}
+    .topology-bar {{
+      display: block;
+      max-width: 100%;
+      height: auto;
+      min-height: 40px;
+    }}
+    .pbadges {{
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 10px 0 12px;
+    }}
+    .pbadge {{
+      padding: 4px 10px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      font-size: 13px;
+      word-break: break-all;
+    }}
+    .pbadge b {{
+      margin-right: 4px;
+      color: var(--muted);
+      font-weight: 700;
+    }}
+    .mono, .pbadge.mono {{
+      font-family: "SFMono-Regular", "Menlo", monospace;
+    }}
+    .unit-grid {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+    }}
+    .unit-card {{
+      margin: 0;
+      padding: 8px;
+      border: 3px solid var(--unit);
+      border-radius: 8px;
+      background: #fff;
+    }}
+    .unit-card.wide {{
+      grid-column: 1 / -1;
+    }}
+    .unit-card figcaption {{
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 700;
+      font-size: 14px;
+    }}
+    .unit-chip {{
+      width: 12px;
+      height: 12px;
+      border-radius: 3px;
+      background: var(--unit);
+      flex: 0 0 auto;
+    }}
+    .unit-role {{
+      margin-left: auto;
+      color: var(--muted);
+      font-weight: 400;
+      font-size: 12px;
+    }}
+    .unit-card svg {{
+      width: 100%;
+      height: auto;
+    }}
+    .unit-card .smiles {{
+      margin: 4px 0 0;
+      font-size: 11px;
+    }}
+    .overview-note {{
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }}
+    .spec-warning {{
+      color: var(--warn);
+      font-weight: 700;
+    }}
+    .viewer-wrap h4 {{
+      margin: 12px 0 6px;
+      font-size: 14px;
+    }}
+    .mol3d {{
+      position: relative;
+      width: 100%;
+      height: 320px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+    }}
+    .mol3d-fallback {{
+      display: block;
+      padding: 12px;
+      color: var(--muted);
+      font-size: 13px;
+    }}
+    details.surrogate > summary {{
+      margin: 10px 0 0;
     }}
     .sru-view {{
       margin: 0 0 14px;
@@ -779,6 +1480,7 @@ def render_html(rows: list[dict[str, str]], title: str) -> str:
       {cards}
     </section>
   </main>
+  {viewer_script}
 </body>
 </html>
 """
@@ -797,7 +1499,10 @@ def main() -> int:
         raise SystemExit(f"No rows found in {input_path}")
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    output_path.write_text(render_html(rows, args.title), encoding="utf-8")
+    output_path.write_text(
+        render_html(rows, args.title, polymer_3d=args.polymer_3d, oligomer_length=args.oligomer_length),
+        encoding="utf-8",
+    )
     return 0
 
 

@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.6.0-blue)
+![Status](https://img.shields.io/badge/status-v0.7.0-blue)
 
 **ArtArmAi** is the nickname of this skill; its technical name, used for installation and loading, stays `molecule-design-loop`.
 
@@ -11,8 +11,8 @@ Open agent skill for constraint-driven molecule and polymer design, for Claude C
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [Changelog](CHANGELOG.md) | [Share Package](SHARE_PACKAGE.md)
 
-> **Current release: v0.6.0** (2026-11-20). A selectable-reviewer release: the skill never reviews its own candidates, and now you choose who does — Gemini, Codex, Antigravity, DeepSeek or a manual hand-off, directly or as a separate agent session through Agent HUD. The choice is made once (`reviewer.json` or `-- reviewer: …`), a reviewer from the executor's own model family is refused, a backup is used only when the failure proves nothing ran, and every attempt is recorded. At Steps 3.5 and 9.5 the executor may answer the reviewer's critique twice in the same session; the reviewer has the last word. Set it up with [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
-> Previous: **v0.5.0** (2026-11-12). A run-integrity release: the skill is read-only during a run, a rule that looks wrong becomes a change request the user decides on, and `scripts/provenance.py` snapshots and verifies the skill files, spec and environment every round. See [CHANGELOG.md](CHANGELOG.md).
+> **Current release: v0.7.0** (2026-11-29). A readable-polymer release: polymer candidates are stored as repeat units plus metadata (topology, ratio, DP, end groups, optional BigSMILES) instead of one long-chain SMILES, and the gallery opens each polymer with a colour-matched topology bead bar, parameter badges and one `[ ]n`-bracketed drawing per repeat unit. `--polymer-3d` adds a trimer/pentamer 3D view with the main chain highlighted. See [CHANGELOG.md](CHANGELOG.md).
+> Previous: **v0.6.0** (2026-11-20). A selectable-reviewer release: the skill never reviews its own candidates, and now you choose who does — Gemini, Codex, Antigravity, DeepSeek or a manual hand-off, directly or as a separate agent session through Agent HUD. The choice is made once (`reviewer.json` or `-- reviewer: …`), a reviewer from the executor's own model family is refused, a backup is used only when the failure proves nothing ran, and every attempt is recorded. At Steps 3.5 and 9.5 the executor may answer the reviewer's critique twice in the same session; the reviewer has the last word. Set it up with [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
 > **Human approval stays mandatory before xTB.** **Zotero MCP and at least one reviewer backend must be configured** for the review steps — see [REVIEWER_SETUP.md](REVIEWER_SETUP.md).
 
 AI agents: read [AGENT_GUIDE.md](AGENT_GUIDE.md) first. It is written for LLM consumption rather than human browsing.
@@ -21,12 +21,14 @@ AI agents: read [AGENT_GUIDE.md](AGENT_GUIDE.md) first. It is written for LLM co
 
 ## Project Status
 
-- Current release: `v0.6.0` — selectable reviewers: choose the review and search backend (Gemini, Codex, Antigravity, DeepSeek, manual; direct or through Agent HUD), safe fallback, independence check, rebuttal exchange; builds on the v0.5.0 run-integrity release
+- Current release: `v0.7.0` — readable polymers: repeat units + metadata instead of long-chain SMILES, topology bead bar, bracketed monomer cards, optional 3D oligomer; builds on the v0.6.0 selectable-reviewer release
 - Repo focus: modular agent skill for Zotero-grounded, adversarially reviewed molecular design
 - Release notes: [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - Share-package scope: [SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## Release Track
+
+**v0.7.0** (2026-11-29) — Readable polymers. Polymer rows were drawn the small-molecule way, as one long capped oligomer, which turned into a tangle no one could read. A polymer is now recorded as repeat units plus metadata — `polymer_topology` (homopolymer, random, block, alternating, gradient, graft), `repeat_units` (PSMILES-style fragments with `[*:1]`/`[*:2]` handles), ratio, `degree_of_polymerization`, `end_groups`, optional `bigsmiles`, or all of it in one `polymer_spec_json`. `render_candidate_gallery.py` opens each polymer card with a topology bead bar whose colours match the monomer cards below it (unit A blue, B orange, Okabe-Ito), badges for topology / DP / ratio / end groups, and one RDKit drawing per repeat unit with SRU `[ ]n` brackets; the long-chain surrogate drawing moves into a collapsed check view. `--polymer-3d` (with `--oligomer-length 3|5`) embeds a 3Dmol.js view of a short H-capped oligomer: main chain and its C=O as thick sticks, side chains thin, carbons coloured by monomer, heteroatoms by element. The 3D geometry is a display aid, never the approved RDKit/xTB surrogate.
 
 **v0.6.0** (2026-11-20) — Selectable reviewers. Every review and search step was wired to Gemini, so when Gemini could not be reached (credits gone, licence refused, account not eligible in its region) the mandatory steps stopped or were switched without a record. New Step 0 resolves a `review` role and a `search` role from the invocation, `molecule-design-stage/reviewer.json`, a user file, or the Gemini default; `scripts/reviewer_route.py` does the resolution, refuses the executor's own model family, moves to an opt-in backup only after failures that prove nothing ran, and stops with `REVIEW_UNAVAILABLE` after a timeout. Reviewers can be separate agent sessions opened through Agent HUD, and Steps 3.5 / 9.5 allow a two-message rebuttal exchange in which the reviewer's last answer is the record. `DESIGN_LOOP_STATE.json` 1.2 records every route and attempt; `REVIEWER_SETUP.md` covers installation and a one-command check.
 
@@ -79,7 +81,7 @@ Every script takes `--help`, writes to a file you name, and has tests next to it
 |---|---|---|
 | `build_candidates.py` | one YAML config → `ROUND_N_CANDIDATES.csv`, deriving the SMILES copies, formula, atom indices and repeat-unit drawings, and refusing a structure that does not parse, leaves the allowed elements, carries a charge, or misses its declared motif counts | RDKit, PyYAML |
 | `rdkit_filter_candidates.py` | descriptors, medchem triage, forbidden-SMARTS filtering | RDKit |
-| `render_candidate_gallery.py` | filtered CSV → standalone HTML gallery | RDKit |
+| `render_candidate_gallery.py` | filtered CSV → standalone HTML gallery; polymer rows get a topology bead bar, parameter badges and bracketed monomer cards, `--polymer-3d` adds a 3D oligomer view | RDKit (3D view: 3Dmol.js from a CDN) |
 | `build_gemini_inputs.py` | round files → Step 3.5 / 5.5 / 9.5 review packets | stdlib |
 | `ranking_diagnostics.py` | dominance, Pareto and shadow ranks, Kendall τ-b matrix | stdlib |
 | `inspect_round.py` | bounded views of a round file: `summary`, `cols`, `row`, `grep`, `check`, `html` | stdlib |
@@ -101,6 +103,7 @@ python3 -m pytest molecule-design-loop/scripts
 
 ## What's New
 
+- **2026-11-29** — v0.7.0: readable polymers — repeat units + metadata, topology bead bar, bracketed monomer cards, optional 3D oligomer view. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-20** — v0.6.0: selectable reviewers — choose who reviews and who searches, reach them directly or through Agent HUD, with safe fallback, an independence check and a rebuttal exchange. Setup: [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-12** — v0.5.0: run integrity — the skill is read-only during a run, rule changes go through a change request, and every round is snapshotted and verified (`scripts/provenance.py`). See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-04** — v0.3.0: token economy — router SKILL.md, generated candidate tables and review packets, bounded file inspection, and a contract test that keeps it that way. See [CHANGELOG.md](CHANGELOG.md).
@@ -139,7 +142,7 @@ python3 -m pytest molecule-design-loop/scripts
 
 **Ranking diagnostics** (Step 11): the ranking cannot audit itself, so two checks do. An axis-redundancy matrix (Kendall τ-b) asks whether the five ranking axes carry independent information or whether the trade-off is narrower than it looks, and reports how many candidates were actually dominated — if none were, the practicality gate did not bind and the round says so. A practicality ablation re-ranks on property fit alone and names every high-scoring candidate the constraint kept off the bench, with the concrete values responsible. Both are reported even when the answer is "practicality changed nothing".
 
-Both small-molecule and polymer/material design are supported. Polymer candidates use finite capped oligomers for RDKit/xTB; polymer-level properties that cannot be inferred from surrogates are listed as non-xTB targets.
+Both small-molecule and polymer/material design are supported. Polymer candidates are recorded as repeat units plus metadata (topology, ratio, DP, end groups) and use finite capped oligomers for RDKit/xTB; polymer-level properties that cannot be inferred from surrogates are listed as non-xTB targets.
 
 ## Workflow
 

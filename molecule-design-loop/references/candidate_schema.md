@@ -83,6 +83,12 @@ Polymer/material columns, when relevant:
 - `computational_evidence_role`: what RDKit/xTB/ML evidence can and cannot support
 - `polymer_html_view`: `embedded_gallery`, `standalone_html`, or `both`
 - `target_type`: `monomer`, `repeat_unit`, `oligomer`, `polymer`, or `copolymer`
+- `polymer_topology`: `homopolymer`, `random`, `block`, `alternating`, `gradient`, or `graft`
+- `repeat_units`: `label[=name]:SMILES` pairs separated by `;`, each SMILES with two handles `[*:1]`/`[*:2]` (PSMILES style), e.g. `A=styrene:[*:1]CC([*:2])c1ccccc1;B=MMA:[*:1]CC(C)([*:2])C(=O)OC`
+- `degree_of_polymerization`: target or measured DP (say which in `rationale`)
+- `end_groups`: `alpha: X / omega: Y`
+- `bigsmiles`: BigSMILES annotation (never an RDKit input)
+- `polymer_spec_json`: the same record as one JSON object (`topology`, `repeat_units`, `ratio`, `dp`, `end_groups`, `bigsmiles`, `graft_every`); wins over the flat columns. See `polymer-design-mode.md`
 - `repeat_unit_display_smiles`: primary polymer drawing input; must preserve extension handles as mapped dummy atoms `[*:1]` and `[*:2]`
 - `repeat_unit_caption`: compact caption under the repeat-unit drawing, e.g. `{candidate_id} intended repeat unit; [*:1] and [*:2] = polymer chain extension; OEG = solubility side chain; terpy = bundling side patch`
 - `sru_bracket_schematic`: primary human polymer view, e.g. `B_start - [p-Ph(O-2EH)-C#C-p-Ph(L_terpy)-C#C]n - B_end`
