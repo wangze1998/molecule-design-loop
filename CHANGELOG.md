@@ -4,6 +4,26 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.7.0 — 2026-11-29
+
+Readable polymers. A polymer is recorded as repeat units plus metadata and shown as a
+topology bead bar above bracketed monomer drawings, instead of one long-chain drawing.
+
+### Changed
+
+- **Readable polymer gallery.** Polymer rows are described as repeat units plus metadata
+  (`polymer_topology`, `repeat_units`, `comonomer_ratio`/`monomer_ratio`,
+  `degree_of_polymerization`, `end_groups`, `bigsmiles`, or one `polymer_spec_json`) instead
+  of a long-chain SMILES. `render_candidate_gallery.py` now opens each polymer card with a
+  colour-matched topology bead bar (block / alternating / random / gradient / graft, with
+  end groups), parameter badges, and one SRU-bracketed `[ ]n` drawing per repeat unit; the
+  long-chain surrogate drawing moves into a collapsed check view. Optional `--polymer-3d`
+  embeds a 3Dmol.js trimer/pentamer: main chain and its C=O as thick sticks, side chains
+  thin, carbons coloured by monomer and heteroatoms by element; display geometry only. `build_candidates.py`
+  passes the new columns through.
+
+---
+
 ## v0.6.0 — 2026-11-20
 
 Selectable reviewers. Who reviews the candidates and who searches the literature is now

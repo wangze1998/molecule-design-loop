@@ -79,6 +79,10 @@ PASSTHROUGH_COLUMNS = [
     "xtb_input_model", "xtb_input_geometry_source", "target_polymer_property",
     "surrogate_scope", "polymer_xtb_preflight_status", "polymer_xtb_preflight_notes",
     "gemini_adversarial_flag",
+    # Structured polymer description (repeat units + metadata, not a long chain);
+    # read by render_candidate_gallery.py for the topology bar and monomer cards.
+    "polymer_topology", "repeat_units", "degree_of_polymerization", "end_groups",
+    "bigsmiles", "polymer_spec_json",
 ]
 
 DERIVED_COLUMNS = [
