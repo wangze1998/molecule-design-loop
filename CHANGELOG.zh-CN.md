@@ -4,6 +4,26 @@
 
 ---
 
+## v0.8.0 — 2026-12-05
+
+实验台就绪、纯化风险感知合成门控与聚合物化学硬校验。
+
+### 新增
+
+- **`scripts/state_manager.py`**（含 `test_state_manager.py`）与 **`DESIGN_LOOP_STATE.json` schema `1.3`**：第 12 步确定性状态管理（`init`、`verify`、`export-forbidden-smarts`、`record-round`）。用 RDKit 校验每条 `killed_motifs[].smarts`，自动聚合 `loop_calibration`（`hit_rate`、`optimistic` 检测、强制 `<5` 小样本声明），并新增 `invalidated_proxies[]` 字段以显式冻结被实验证伪的计算代理。
+- **`scripts/synthesis_gate_helper.py`**（含 `test_synthesis_gate_helper.py`）：校验第 5 步枚举与哨兵值禁用，核对 `available_building_blocks[]` / `--stock-csv` 匹配情况（未匹配且自称 `in_stock` 时降级为 `warn`），计算预期伴生杂质的 Δm/z、ΔcLogP 与反相洗脱顺序（标记 `ms_degenerate_isomer`、`coelution_risk`、`late_hydrophobic_adduct`、`shared_chromophore_warning`），支持读取可选逆合成 JSON（如 `syntheseus` / `AiZynthFinder`），并输出 `ROUND_N_BENCH_HANDOFF.md`。
+- **`scripts/nmr_verify.py`**（含 `test_nmr_verify.py`）：校验预测谱图物理位移范围；当第 5 步触发异构体或共洗脱风险时强制要求填写 `diagnostic_vs_byproduct` 差分诊断峰，并与实测峰表做确定性 1 对 1 匹配生成 `ROUND_N_NMR_VERIFICATION.md`。
+- **聚合物示例**：新增 `examples/example_polymer_design_spec.md` 与 `examples/example_polymer_candidates_config.yaml`（RAFT 甲基丙烯酸酯共聚物示例，可通过 `build_candidates.py --check-only`）。
+
+### 变更
+
+- **`scripts/build_candidates.py`**：新增 `bigsmiles` 括号/连接符语法及重复单元 RDKit 可解析性检查、聚合路线与官能团冲突守护（RAFT/ATRP 对游离酚羟基/硝基；阴离子聚合对羧酸/羟基/伯仲胺，可通过 `allow_route_conflict: true` 显式放行），并透传 `reactivity_ratio_note`。
+- **`scripts/build_gemini_inputs.py`**：向第 3.5 步透传 `purification_risk_flag` 与 `expected_byproducts_summary`，并在第 9.5 步自动挂载可选的 `ROUND_N_EXTERNAL_EVIDENCE.csv`。
+- **`install_molecule_design_loop.sh`**：新增 `--target codex|claude|agents|all`（默认 `codex`），并在 `test_skill_contract.py` 加入多宿主安装测试。
+- **`README.md` / `README.zh-CN.md` / `AGENT_GUIDE.md` / `SKILL.md`**：同步至 `v0.8.0` 并明确记录 `Non-Goals`。
+
+---
+
 ## v0.7.0 — 2026-11-29
 
 聚合物看得懂。聚合物记录为「重复单元 + 元数据」，展示为拓扑珠子条加带括号的单体结构图，

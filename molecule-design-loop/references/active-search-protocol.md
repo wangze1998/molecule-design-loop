@@ -6,6 +6,23 @@ Goal: surface papers the user may not have in their library — very recent publ
 
 Use the `search` route resolved at Step 0 ([reviewer-selection-protocol.md](reviewer-selection-protocol.md); default `gemini-research`), WebSearch, or `/research-lit`. Every paper kept needs a DOI or URL that was actually retrieved; a backend that returns none has produced no retrieval evidence, and the packet says so.
 
+## Budget
+
+Active search is the most expensive step of a round when it runs on the executor's own
+model, because each search subagent accumulates fetched pages in its context and re-reads
+them every turn. Prefer an external `search` route when Step 0 resolved one. When the
+search runs in subagents instead, follow **Budget subagents** in `SKILL.md`, and in
+particular:
+
+- one search brief covering all topics, or two at most when the topics are unrelated —
+  not one subagent per topic, and never a subagent that starts further subagents;
+- abstracts and API metadata first; open a full text only for a paper already chosen
+  for extraction, save it to a file (e.g. `molecule-design-stage/_lit_raw/`), and read
+  it with `grep -n -i -C 3 '<term>'` windows, never with `cat` or long `sed -n` ranges;
+- do not pull Europe PMC `fullTextXML`, Crossref or OpenAlex result pages straight into
+  the conversation — pipe them to a file and extract the fields needed;
+- stop at the target counts below; more papers do not change the candidate set.
+
 ## Three Search Targets
 
 **1. Latest papers (last 1-2 years)**

@@ -90,6 +90,9 @@ One integrity rule belongs here too, because it is about what you may touch:
 - `molecule-design-loop/scripts/render_candidate_gallery.py` — render HTML gallery from filtered CSV
 - `molecule-design-loop/scripts/ranking_diagnostics.py` — deterministic Step 11 ranking diagnostics (dominance, pareto/shadow ranks, τ-b redundancy matrix); stdlib only
 - `molecule-design-loop/scripts/provenance.py` — snapshot / verify / diff of the skill files, spec and environment a round ran on; stdlib only
+- `molecule-design-loop/scripts/synthesis_gate_helper.py` — validate Step 5 gate enums, match stock building blocks, compute byproduct Δm/z & ΔcLogP purification risks, and emit `ROUND_N_BENCH_HANDOFF.md`
+- `molecule-design-loop/scripts/nmr_verify.py` — validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR peak lists (stdlib only)
+- `molecule-design-loop/scripts/state_manager.py` — validate `killed_motifs[].smarts`, compute `loop_calibration`, and record `invalidated_proxies[]` in `DESIGN_LOOP_STATE.json`
 - `molecule-design-loop/references/candidate_schema.md` — candidate CSV contract + generation rules
 - `molecule-design-loop/references/design-loop-state-schema.md` — `DESIGN_LOOP_STATE.json` cross-round memory contract
 - `molecule-design-loop/templates/design_spec_template.md` — design brief template
@@ -131,10 +134,12 @@ Prefer a project-local `molecule-design-stage/` directory with:
 - `ROUND_N_GEMINI_ADVERSARIAL_REVIEW.md`
 - `ROUND_N_FILTERED.csv`
 - `ROUND_N_SYNTHESIS_FEASIBILITY.csv`
+- `ROUND_N_BENCH_HANDOFF.md` (expected species, RP elution order, and orthogonal confirmation checklist)
 - `ROUND_N_NOVELTY_CHECK.md`
 - `ROUND_N_CANDIDATE_GALLERY.html`
 - `ROUND_N_XTB_APPROVAL.md`
 - `ROUND_N_XTB_RESULTS.csv`
+- `ROUND_N_EXTERNAL_EVIDENCE.csv` (optional external oracle metrics audited in Step 9.5)
 - `ROUND_N_CLAIM_AUDIT.md`
 - `ROUND_N_NMR_PREDICTIONS.csv` (optional)
 - `ROUND_N_NMR_VERIFICATION.md` (optional)
@@ -157,16 +162,16 @@ Prefer a project-local `molecule-design-stage/` directory with:
 5. Snapshot the skill with `provenance.py snapshot` and pin the printed hash in `DESIGN_LOOP_STATE.json` `provenance[]`. Then generate interpretable SMILES candidates with `build_candidates.py`, tied to specific constraints. Before generating, read `DESIGN_LOOP_STATE.json` and exclude any candidate matching a `killed_motifs[]` SMARTS/scaffold (Step 3, Fix A); bias a portion toward `available_building_blocks[]` (Fix C).
 6. Run the adversarial review (Step 3.5) on the selected reviewer: build the packet with `build_gemini_inputs.py --steps 3.5` and pass its path; contest flags only through the rebuttal exchange (at most 2 messages, evidence per item).
 7. Run deterministic RDKit filtering with `--forbidden-smarts` = spec `forbidden_motifs` ∪ `DESIGN_LOOP_STATE.json` `killed_motifs[].smarts`; keep rejection reasons.
-8. Run synthesis-feasibility gate (Step 5), emitting sortable `synthesis_cost`, `time_to_first_sample`, `overall_yield_estimate`, and `hazard_toxicity_flag`; record `route_alternatives` when more than one route is supported by evidence.
+8. Run synthesis-feasibility gate (Step 5) via `synthesis_gate_helper.py`, verifying enums, matching `available_building_blocks[]`, flagging byproduct Δm/z & ΔcLogP co-elution/shared-chromophore risks, and emitting `ROUND_N_BENCH_HANDOFF.md`.
 9. Run novelty check (Step 5.5).
 10. Render `ROUND_N_CANDIDATE_GALLERY.html`.
 11. Run `provenance.py verify` and show the result, then pause for explicit user approval before any xTB run.
 12. Run xTB only on approved candidates.
-13. Run result-to-claim audit (Step 9.5) — mandatory when xTB ran, OR when a design objective is one the loop cannot evidence (affinity/potency/selectivity/catalysis/self-assembly/permeability/in vivo), even if xTB did not run.
-14. Run NMR prediction/verification if requested (Step 9.7).
+13. Run result-to-claim audit (Step 9.5) — mandatory when xTB ran, `ROUND_N_EXTERNAL_EVIDENCE.csv` is present, OR a design objective is one the loop cannot evidence.
+14. Run NMR prediction/verification if requested (Step 9.7) using `nmr_verify.py` (`diagnostic_vs_byproduct` required when Step 5 flagged isomer/co-elution risk).
 15. Ingest experimental feedback if available.
 16. Run `provenance.py verify` (stop on drift), then score with Gemini + Pareto ranking; synthesis practicality is a **dominance** criterion, not a tiebreaker — a candidate dominated on {property fit, cost, time, yield, hazard} is recorded in `practicality_dominance` and kept out of the top 3. Run both ranking diagnostics in the same step (Fix E): the Kendall τ-b axis-redundancy matrix plus `candidates_dominated / candidates_assessed`, and the property-only `shadow_rank_property_only` ablation. Report both in `ROUND_N_DECISION.md` whatever they show.
-17. Run `provenance.py verify` before writing anything back. Either iterate or write the final report, including the *Run integrity* section (versions, verify results, change requests). Once experimental feedback exists, update `loop_calibration` in `DESIGN_LOOP_STATE.json` (promoted vs. attempted vs. worked) and report it in `DESIGN_REPORT.md`, unflattering results included. On iterate, write experimental `failure_mode` and adversarial `likely_lab_failure_mode` back into `DESIGN_LOOP_STATE.json` as structured `killed_motifs[]`/`failed_reactions[]` (Fix D).
+17. Run `provenance.py verify` before writing anything back. Either iterate or write the final report, including the *Run integrity* section (versions, verify results, change requests). Use `state_manager.py` to validate SMARTS, record `killed_motifs[]` / `failed_reactions[]` / `invalidated_proxies[]` (calibrated deference), and update `loop_calibration`.
 
 ## Hard Guardrails
 

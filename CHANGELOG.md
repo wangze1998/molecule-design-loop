@@ -4,6 +4,26 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.8.0 — 2026-12-05
+
+Bench-ready determinism, purification-aware synthesis gating, and polymer chemistry guards.
+
+### Added
+
+- **`scripts/state_manager.py`** (with `test_state_manager.py`) and **`DESIGN_LOOP_STATE.json` schema `1.3`**: deterministic Step 12 management (`init`, `verify`, `export-forbidden-smarts`, `record-round`). Validates every `killed_motifs[].smarts` via RDKit, aggregates `loop_calibration` (`hit_rate`, `optimistic` detection, mandatory small-sample `<5` label), and introduces `invalidated_proxies[]` so computational proxies falsified by experiments are explicitly `frozen` rather than silently kept in Step 11 scoring.
+- **`scripts/synthesis_gate_helper.py`** (with `test_synthesis_gate_helper.py`): validates Step 5 enums (rejecting numeric sentinels), checks `available_building_blocks[]` / `--stock-csv` matches (downgrading unmatched `in_stock` claims to `warn`), computes paper-first byproduct Δm/z, ΔcLogP, and reversed-phase elution offsets (`ms_degenerate_isomer`, `coelution_risk`, `late_hydrophobic_adduct`, `shared_chromophore_warning`), ingests optional retrosynthesis JSON (`syntheseus` / `AiZynthFinder`), and generates `ROUND_N_BENCH_HANDOFF.md`.
+- **`scripts/nmr_verify.py`** (with `test_nmr_verify.py`): enforces physical chemical-shift bounds and mandatory `diagnostic_vs_byproduct` annotations when Step 5 flags isomer or co-elution risk, and performs deterministic 1-to-1 peak matching against experimental NMR lists to emit `ROUND_N_NMR_VERIFICATION.md`.
+- **Polymer examples**: `examples/example_polymer_design_spec.md` and `examples/example_polymer_candidates_config.yaml` (RAFT methacrylate copolymer series passing `build_candidates.py --check-only`).
+
+### Changed
+
+- **`scripts/build_candidates.py`**: added balanced `bigsmiles` grammar and RDKit repeat-unit parsing checks, polymerization-route vs functional-group conflict guards (RAFT/ATRP vs free phenols/nitro; anionic vs carboxylic acids/OH/protic amines, overridable via `allow_route_conflict: true`), and optional `reactivity_ratio_note`.
+- **`scripts/build_gemini_inputs.py`**: forwards `purification_risk_flag` / `expected_byproducts_summary` to Step 3.5 and attaches optional `ROUND_N_EXTERNAL_EVIDENCE.csv` to Step 9.5 claim-audit packets.
+- **`install_molecule_design_loop.sh`**: added `--target codex|claude|agents|all` (default `codex`) with contract tests in `test_skill_contract.py`.
+- **`README.md` / `README.zh-CN.md` / `AGENT_GUIDE.md` / `SKILL.md`**: synced to `v0.8.0` and documented explicit `Non-Goals`.
+
+---
+
 ## v0.7.0 — 2026-11-29
 
 Readable polymers. A polymer is recorded as repeat units plus metadata and shown as a

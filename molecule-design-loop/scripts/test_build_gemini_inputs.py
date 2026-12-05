@@ -206,6 +206,40 @@ class TestPackets(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("missing", proc.stderr)
 
+    def test_audit_packet_includes_external_evidence_slot(self):
+        root = make_round(with_xtb=False)
+        write_csv(
+            os.path.join(root, "ROUND_1_EXTERNAL_EVIDENCE.csv"),
+            [
+                {
+                    "candidate_id": "C1",
+                    "tool_name": "Boltz-2",
+                    "metric_name": "ipTM",
+                    "raw_value": "0.82",
+                    "unit": "score",
+                    "model_scope_limit": "complex confidence proxy, not experimental Kd",
+                    "notes": "pose 1",
+                }
+            ],
+        )
+        _, out = run(root, "--steps", "9.5")
+        text = read(os.path.join(out, "step9.5_claim_audit_input.md"))
+        self.assertIn("No xTB ran this round", text)
+        self.assertIn("ROUND_1_EXTERNAL_EVIDENCE.csv", text)
+        self.assertIn("Boltz-2", text)
+        self.assertIn("not experimental Kd", text)
+
+    def test_adversarial_packet_includes_byproduct_risk_columns_when_present(self):
+        root = make_round(with_gate=False)
+        row = dict(GATE_ROWS[0])
+        row["purification_risk_flag"] = "ms_degenerate_isomer;coelution_risk"
+        row["expected_byproducts_summary"] = "regioisomer:+0.00Da,dLogP=+0.05(near_coeluting)"
+        write_csv(os.path.join(root, "ROUND_1_SYNTHESIS_FEASIBILITY.csv"), [row])
+        _, out = run(root, "--steps", "3.5")
+        text = read(os.path.join(out, "step3.5_adversarial_review_input.md"))
+        self.assertIn("purification_risk_flag", text)
+        self.assertIn("ms_degenerate_isomer", text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

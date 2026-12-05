@@ -3,8 +3,8 @@ name: "molecule-design-loop"
 description: "Constraint-driven design loop for small molecules, polymers and materials. Use when the user asks to design molecules, ligands, inhibitors, hosts, catalysts, dyes, photoswitches, monomers, repeat units or copolymers against a written design spec; for SAR-guided analog series; or for an autonomous design round with literature grounding, RDKit filtering, synthesis-feasibility triage, structural review before calculation, optional xTB evidence, and scored iteration. Mines the user's Zotero library and searches current literature in parallel. Nickname: ArtArmAi. Triggers: ArtArmAi, molecule design loop, design a series, 分子设计, 设计一轮候选物, candidate generation, scaffold optimisation, polymer repeat-unit design."
 license: "MIT"
 metadata:
-  version: "0.7.0"
-  requires: "Python 3.9+, RDKit; PyYAML for build_candidates.py"
+  version: "0.8.0"
+  requires: "Python 3.9+, RDKit; PyYAML for build_candidates.py / synthesis_gate_helper.py"
 ---
 
 # ArtArmAi — Molecule Design Loop
@@ -73,8 +73,28 @@ not about retyping it into the conversation.
 **Hand off between stages.** Write `DESIGN_LOOP_STATE.json` and stop at these points,
 then continue in a fresh session: after the literature packet (Step 2), at the xTB
 approval checkpoint (Step 7), and between rounds (Step 12). State on disk is the
-memory; conversation history is not. Delegate Steps 1.5-A and 1.5-B to subagents when
-available and take back only the file paths.
+memory; conversation history is not. At a hand-off point, if the session is already
+past roughly 150k tokens of context, say so and recommend continuing in a fresh session
+from the state file rather than in this one. Delegate Steps 1.5-A and 1.5-B to
+subagents when available and take back only the file paths.
+
+**Budget subagents.** Every subagent re-reads its whole context on every turn, so cost
+grows with turns × context, not with what it writes. When the search route resolved at
+Step 0 is an external backend (Gemini, `codex@agent-hud`, …), send the search there
+rather than to a subagent of the executor. When the loop does start subagents (Zotero
+mining, active search, a user-approved degraded reviewer), every brief states:
+
+- **model** — on Claude Code, pass `model: "sonnet"` for search, Zotero mining and
+  packet extraction; keep the executor's own model for design judgement only;
+- **no nesting** — the subagent must not start subagents of its own;
+- **call budget** — at most `SUBAGENT_TOOL_CALLS`, and stop once each assigned question
+  has two sourced answers or is marked `unconfirmed` with what was searched;
+- **narrow reads** — full texts and API responses are saved to a file and searched by
+  keyword window; no single tool output above `SUBAGENT_OUTPUT_CHARS`;
+- **return** — write the packet file and reply with its path and a few lines only.
+
+Run at most `SUBAGENTS_PARALLEL` subagents at once; group related questions into one
+brief instead of one subagent per topic.
 
 ## Constants
 
@@ -86,6 +106,9 @@ available and take back only the file paths.
 | ZOTERO_SEARCH_QUERIES | 3–5 |
 | ZOTERO_METADATA_LIMIT | 10 per query |
 | ZOTERO_FULLTEXT_PAPERS | 5–8, keyword windows only |
+| SUBAGENTS_PARALLEL | 2 (Zotero + one search brief), no nested subagents |
+| SUBAGENT_TOOL_CALLS | 25 per subagent |
+| SUBAGENT_OUTPUT_CHARS | ~3,000 per tool output; larger results go to a file |
 | XTB_LEVEL | GFN2-xTB unless the spec says otherwise |
 | SYNTHESIS_GATE_FOR_PROMOTION | route plausible or make-on-demand |
 | REVIEWER / SEARCH default | `gemini` (`gemini-2.5-flash`); chosen per [reviewer-selection-protocol.md](references/reviewer-selection-protocol.md) |
@@ -115,16 +138,16 @@ output by hand. `--help` on any script lists its flags.
 | 3 | Snapshot the skill; generate 20–50 candidates | [run-integrity-protocol.md](references/run-integrity-protocol.md), [candidate_schema.md](references/candidate_schema.md) | `provenance.py snapshot`, `build_candidates.py` |
 | 3.5 | Adversarial review (selected reviewer) | [adversarial-review-protocol.md](references/adversarial-review-protocol.md) | `build_gemini_inputs.py --steps 3.5` |
 | 4 | Deterministic filtering | — | `rdkit_filter_candidates.py` |
-| 5 | Synthesis-feasibility gate | [synthesis-gate-schema.md](references/synthesis-gate-schema.md) | — |
+| 5 | Synthesis-feasibility gate | [synthesis-gate-schema.md](references/synthesis-gate-schema.md) | `synthesis_gate_helper.py` |
 | 5.5 | Prior-art / novelty check | [novelty-check-protocol.md](references/novelty-check-protocol.md) | `build_gemini_inputs.py --steps 5.5` |
 | 6 | Render the HTML gallery | [polymer-design-mode.md](references/polymer-design-mode.md) for polymers (topology bar + monomer cards; `--polymer-3d` optional) | `render_candidate_gallery.py` |
 | 7 | **Stop. Get structural approval.** | [templates/xtb_approval_template.md](templates/xtb_approval_template.md) | `provenance.py verify` |
 | 8–9 | Select and run xTB jobs | [xtb-integrity-rules.md](references/xtb-integrity-rules.md) | — |
 | 9.5 | Result-to-claim audit | [claim-audit-protocol.md](references/claim-audit-protocol.md) | `build_gemini_inputs.py --steps 9.5` |
-| 9.7 | NMR prediction / verification (optional) | [nmr-prediction-protocol.md](references/nmr-prediction-protocol.md) | — |
+| 9.7 | NMR prediction / verification (optional) | [nmr-prediction-protocol.md](references/nmr-prediction-protocol.md) | `nmr_verify.py` |
 | 10 | Ingest experimental feedback | [candidate_schema.md](references/candidate_schema.md) | — |
 | 11 | Score, rank, run both diagnostics | [gemini-scoring-protocol.md](references/gemini-scoring-protocol.md), [ranking-diagnostics-protocol.md](references/ranking-diagnostics-protocol.md) | `provenance.py verify`, `ranking_diagnostics.py` |
-| 12 | Write failures back to state; iterate | [design-loop-state-schema.md](references/design-loop-state-schema.md) | `provenance.py verify` |
+| 12 | Write failures back to state; iterate | [design-loop-state-schema.md](references/design-loop-state-schema.md) | `provenance.py verify`, `state_manager.py` |
 | 13 | Stop and report | — | — |
 
 ### Step notes
@@ -146,13 +169,7 @@ built from them. One candidate should test one interpretable design move.
 drop out automatically. Keep rejected rows with their reason. Medchem triage flags
 (`--min-qed`, `--max-sa-score`, `--reject-pains`, …) are listed by `--help`.
 
-**5 — Gate.** Emit sortable `synthesis_cost`, `time_to_first_sample`,
-`overall_yield_estimate` and `hazard_toxicity_flag`, plus `route_alternatives` when
-evidence supports more than one route. A route that merely exists is not a route
-worth running: a 3-step high-hazard route and a 6-step benign one are different
-offers, and the chemist picks. Use `unknown`, never a made-up number — without a
-retrosynthesis engine and a price/toxicity database these are estimates, so label
-them as estimates.
+**5 — Gate.** Run `synthesis_gate_helper.py` to verify enums, match `available_building_blocks`, compute byproduct $\Delta m/z$ / $\Delta\text{cLogP}$ purification risks, and emit `ROUND_N_BENCH_HANDOFF.md`. Use `unknown`, never a made-up number — without a retrosynthesis tool these are estimates.
 
 **6–7 — Gallery and approval.** The gallery uses RDKit depictions, shows filter
 decisions, and keeps rejected candidates. Polymer rows are stored as repeat units plus
@@ -193,14 +210,7 @@ and only warns. If the round carries controls or bare baselines, pass `--role-co
 a control is the reference the candidates are measured against, and a control left in the
 pool can be the only non-dominated row, which makes the candidate ranking meaningless.
 
-**12 — Iterate.** Design the next round around the observed failure mode: too
-flexible → rigidify; too planar → add twist; gate failed → simplify the route;
-experiment failed → identify whether it was synthesis, purification, stability,
-assay or measurement. Write both negative signals back as structured state:
-experimental `failure_mode` rows and the adversarial review's
-`likely_lab_failure_mode` become `killed_motifs[]` / `failed_reactions[]` entries
-with a SMARTS whenever a structural pattern is implicated. Update
-`loop_calibration` once any experimental feedback exists.
+**12 — Iterate.** Design the next round around the observed failure mode and run `state_manager.py` to validate SMARTS, record `killed_motifs[]` / `failed_reactions[]` / `invalidated_proxies[]` (calibrated deference), and compute `loop_calibration` deterministically.
 
 **13 — Report.** Stop when 3–5 candidates clear the constraints with evidence, or no
 new feasible motif appears for a full round, or xTB is unavailable, or `MAX_ROUNDS`
@@ -255,10 +265,10 @@ Everything lands in `molecule-design-stage/`:
 `DESIGN_SPEC_LOCKED.md` · `ZOTERO_KNOWLEDGE_PACKET.md` · `ZOTERO_SEED_SMILES.csv` ·
 `ACTIVE_SEARCH_PACKET.md` · `LIT_PACKET.md` · `IMAGE_EXTRACTED_SMILES.csv` ·
 `ROUND_N_CANDIDATES.csv` · `ROUND_N_GEMINI_ADVERSARIAL_REVIEW.md` ·
-`ROUND_N_FILTERED.csv` · `ROUND_N_SYNTHESIS_FEASIBILITY.csv` ·
+`ROUND_N_FILTERED.csv` · `ROUND_N_SYNTHESIS_FEASIBILITY.csv` · `ROUND_N_BENCH_HANDOFF.md` ·
 `ROUND_N_NOVELTY_CHECK.md` · `ROUND_N_CANDIDATE_GALLERY.html` ·
 `ROUND_N_POLYMER_DESIGN.html` · `ROUND_N_XTB_APPROVAL.md` · `ROUND_N_XTB_RESULTS.csv` ·
-`ROUND_N_CLAIM_AUDIT.md` · `ROUND_N_NMR_PREDICTIONS.csv` · `ROUND_N_NMR_VERIFICATION.md` ·
+`ROUND_N_EXTERNAL_EVIDENCE.csv` · `ROUND_N_CLAIM_AUDIT.md` · `ROUND_N_NMR_PREDICTIONS.csv` · `ROUND_N_NMR_VERIFICATION.md` ·
 `ROUND_N_EXPERIMENT_RESULTS.csv` · `ROUND_N_DECISION.md` · `ROUND_N_PROVENANCE.json` ·
 `ROUND_N_CHANGE_REQUEST.md` · `DESIGN_LOOP_STATE.json` · `reviewer.json` · `_reviews/` ·
 `DESIGN_REPORT.md` · `xtb_jobs/`
@@ -278,6 +288,9 @@ place; never overwrite earlier rounds.
 | `ranking_diagnostics.py` | dominance, Pareto and shadow ranks, τ-b matrix (stdlib only) |
 | `inspect_round.py` | bounded views of any round file (stdlib only) |
 | `provenance.py` | snapshot / verify / diff the skill files, spec and environment a round ran on (stdlib only) |
+| `synthesis_gate_helper.py` | validate Step 5 enums, stock matches, byproduct Δm/z & ΔcLogP risks, and `ROUND_N_BENCH_HANDOFF.md` |
+| `nmr_verify.py` | validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR (stdlib only) |
+| `state_manager.py` | validate SMARTS, compute `loop_calibration`, and record `invalidated_proxies[]` in `DESIGN_LOOP_STATE.json` |
 
 When a new helper is needed: one entrypoint, reusable parts, per-run config. Never
 hard-code a round number, molecule, path or threshold; read evolving constraints from

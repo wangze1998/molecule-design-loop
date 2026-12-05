@@ -287,5 +287,61 @@ class TestValidation(unittest.TestCase):
         self.assertEqual(len(read_rows(out)), 1)
 
 
+class TestBigSmilesAndPolymerGuards(unittest.TestCase):
+    def polymer_cfg(self, **extra):
+        cfg = deep_copy(BASE_CONFIG)
+        cfg["candidates"] = [
+            {
+                "candidate_id": "P1",
+                "chain": "peptoid",
+                "units": ["n_me", "n_me"],
+                "design_mode": "polymer",
+                **extra,
+            }
+        ]
+        return cfg
+
+    def test_accepts_valid_homopolymer_and_copolymer_bigsmiles(self):
+        cfg = self.polymer_cfg(bigsmiles="{[][$]CC([$])c1ccccc1,[$]CC(C)([$])C(=O)OC[]}")
+        _, out = run(cfg)
+        self.assertEqual(len(read_rows(out)), 1)
+
+        cfg2 = self.polymer_cfg(
+            polymer_spec_json='{"topology":"homopolymer","bigsmiles":"{[][$]CC([$])c1ccccc1[]}"}'
+        )
+        _, out2 = run(cfg2)
+        self.assertEqual(len(read_rows(out2)), 1)
+
+    def test_rejects_unbalanced_or_unparseable_bigsmiles(self):
+        proc, _ = run(self.polymer_cfg(bigsmiles="{[][$]CC([$])c1ccccc1"), expect_ok=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("unclosed", proc.stderr)
+
+        proc2, _ = run(self.polymer_cfg(bigsmiles="{[][$]C(((([$][]}"), expect_ok=False)
+        self.assertNotEqual(proc2.returncode, 0)
+        self.assertIn("BigSMILES", proc2.stderr)
+
+    def test_rejects_radical_inhibitor_under_raft_unless_overridden(self):
+        cfg = self.polymer_cfg(polymerization_route="RAFT polymerisation")
+        cfg["fragments"]["phenol"] = {"smiles": "Cc1ccc(O)cc1", "desc": "phenolic arm", "label": "PhOH"}
+        cfg["candidates"][0]["units"] = ["phenol", "n_me"]
+        proc, _ = run(cfg, expect_ok=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("conflicts with", proc.stderr)
+
+        cfg["candidates"][0]["allow_route_conflict"] = True
+        _, out = run(cfg)
+        row = read_rows(out)[0]
+        self.assertIn("route_conflict_override", row["synthesis_feasibility_notes"])
+
+    def test_rejects_carboxylic_acid_under_anionic_polymerization(self):
+        cfg = self.polymer_cfg(polymerization_route="anionic polymerization")
+        cfg["fragments"]["acid"] = {"smiles": "CCC(=O)O", "desc": "propionic acid", "label": "COOH"}
+        cfg["candidates"][0]["units"] = ["acid", "n_me"]
+        proc, _ = run(cfg, expect_ok=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("carboxylic acid", proc.stderr)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

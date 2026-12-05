@@ -45,6 +45,7 @@ a config that produces a wrong structure should fail loudly, not silently.
 """
 import argparse
 import csv
+import json
 import re
 import sys
 
@@ -82,7 +83,7 @@ PASSTHROUGH_COLUMNS = [
     # Structured polymer description (repeat units + metadata, not a long chain);
     # read by render_candidate_gallery.py for the topology bar and monomer cards.
     "polymer_topology", "repeat_units", "degree_of_polymerization", "end_groups",
-    "bigsmiles", "polymer_spec_json",
+    "bigsmiles", "polymer_spec_json", "reactivity_ratio_note", "allow_route_conflict",
 ]
 
 DERIVED_COLUMNS = [
@@ -229,6 +230,132 @@ def validate(cid, smiles, units, cfg, tpl):
                     f"{cid}: {key} count {found}, expected {expected[key]} from units {units}"
                 )
     return mol
+
+
+BIGSMILES_TERMINAL_RE = re.compile(r"^\[(?:[$<>]\d*)?\]$")
+BIGSMILES_DESCRIPTOR_RE = re.compile(r"\[[$<>]\d*\]")
+
+ROUTE_CONFLICT_RULES = [
+    (
+        ("raft", "atrp", "free_radical", "free-radical", "radical polymer"),
+        [
+            ("unprotected phenolic OH (radical inhibitor)", "[OX2H]c1ccccc1"),
+            ("nitro group (radical retarder/inhibitor)", "[$([NX3](=O)=O),$([N+](=O)[O-])]"),
+        ],
+    ),
+    (
+        ("anionic",),
+        [
+            ("unprotected carboxylic acid", "[CX3](=O)[OX2H1]"),
+            ("free hydroxyl / protic OH", "[OX2H]"),
+            ("unprotected protic amine", "[NX3;H2,H1;!$(NC=O)]"),
+        ],
+    ),
+]
+
+
+def _split_top_level(text, seps):
+    parts, buf = [], []
+    paren, bracket = 0, 0
+    for ch in text:
+        if ch == "(":
+            paren += 1
+        elif ch == ")":
+            paren -= 1
+        elif ch == "[":
+            bracket += 1
+        elif ch == "]":
+            bracket -= 1
+        if paren == 0 and bracket == 0 and ch in seps:
+            parts.append("".join(buf).strip())
+            buf = []
+        else:
+            buf.append(ch)
+    parts.append("".join(buf).strip())
+    return parts
+
+
+def validate_bigsmiles(cid, text):
+    """Validate balanced BigSMILES syntax, bonding descriptors, and RDKit-parseable repeat units."""
+    raw = (text or "").strip()
+    if not raw:
+        return
+    stack = []
+    pairs = {"}": "{", "]": "[", ")": "("}
+    for ch in raw:
+        if ch in "{[(":
+            if ch == "{" and "{" in stack:
+                raise ConfigError(f"{cid}: nested stochastic object '{{' in BigSMILES: {raw}")
+            stack.append(ch)
+        elif ch in "}])":
+            if not stack or stack[-1] != pairs[ch]:
+                raise ConfigError(f"{cid}: unbalanced {ch!r} in BigSMILES: {raw}")
+            stack.pop()
+    if stack:
+        raise ConfigError(f"{cid}: unclosed {stack[-1]!r} in BigSMILES: {raw}")
+
+    blocks = re.findall(r"\{([^}]*)\}", raw)
+    if not blocks:
+        raise ConfigError(f"{cid}: BigSMILES needs at least one stochastic object {{...}}: {raw}")
+
+    outer = re.sub(r"\{[^}]*\}", "[*]", raw)
+    if Chem.MolFromSmiles(outer) is None:
+        raise ConfigError(f"{cid}: BigSMILES outer end-group/backbone syntax does not parse: {raw}")
+
+    for block in blocks:
+        inner = block.strip()
+        if not inner:
+            raise ConfigError(f"{cid}: empty stochastic object '{{}}' in BigSMILES: {raw}")
+        m_lead = re.match(r"^(\[[^\]]*\])", inner)
+        if m_lead:
+            tok = m_lead.group(1)
+            if not BIGSMILES_TERMINAL_RE.match(tok):
+                raise ConfigError(f"{cid}: invalid leading BigSMILES descriptor {tok!r}: {raw}")
+            inner = inner[len(tok):].strip()
+        m_trail = re.search(r"(\[[^\]]*\])$", inner)
+        if m_trail:
+            tok = m_trail.group(1)
+            if not BIGSMILES_TERMINAL_RE.match(tok):
+                raise ConfigError(f"{cid}: invalid trailing BigSMILES descriptor {tok!r}: {raw}")
+            inner = inner[:len(inner) - len(tok)].strip()
+
+        units = [u for u in _split_top_level(inner, {",", ";"}) if u]
+        if not units:
+            raise ConfigError(f"{cid}: BigSMILES stochastic object has no repeat units: {raw}")
+        for unit in units:
+            for bracket_tok in re.findall(r"\[[^\]]*\]", unit):
+                if any(sym in bracket_tok for sym in "$<>") and not BIGSMILES_DESCRIPTOR_RE.fullmatch(
+                    bracket_tok
+                ):
+                    raise ConfigError(
+                        f"{cid}: malformed BigSMILES bonding descriptor {bracket_tok!r}: {raw}"
+                    )
+            unit_smiles = BIGSMILES_DESCRIPTOR_RE.sub("[*]", unit)
+            if Chem.MolFromSmiles(unit_smiles) is None:
+                raise ConfigError(f"{cid}: BigSMILES repeat unit does not parse ({unit}): {raw}")
+
+
+def check_polymerization_compatibility(cid, mol, route_text, allow_conflict=False):
+    """Guard against functional groups incompatible with the declared polymerization_route."""
+    route = (route_text or "").strip().lower()
+    if not route:
+        return ""
+    hits = []
+    for keywords, rules in ROUTE_CONFLICT_RULES:
+        if any(kw in route for kw in keywords):
+            for label, smarts in rules:
+                query = Chem.MolFromSmarts(smarts)
+                if query is not None and mol.HasSubstructMatch(query):
+                    hits.append(label)
+    if not hits:
+        return ""
+    detail = "; ".join(hits)
+    if str(allow_conflict).strip().lower() in {"true", "yes", "1"}:
+        return f"[route_conflict_override: {route_text} vs {detail}]"
+    raise ConfigError(
+        f"{cid}: polymerization_route {route_text!r} conflicts with {detail}; "
+        "protect the monomer or set allow_route_conflict: true with rationale"
+    )
 
 
 def check_stereo(cid, mol, tpl):
@@ -386,6 +513,26 @@ def build_rows(cfg):
         for key in CONFIG_MAY_SET:
             if cand.get(key) or defaults.get(key):
                 row[key] = flatten(cand.get(key, defaults.get(key)))
+        bigsmiles_text = (row.get("bigsmiles") or "").strip()
+        if not bigsmiles_text and row.get("polymer_spec_json"):
+            try:
+                spec_obj = json.loads(row["polymer_spec_json"])
+                if isinstance(spec_obj, dict):
+                    bigsmiles_text = str(spec_obj.get("bigsmiles") or "").strip()
+            except json.JSONDecodeError as exc:
+                raise ConfigError(f"{cid}: invalid polymer_spec_json: {exc}") from exc
+        validate_bigsmiles(cid, bigsmiles_text)
+        conflict_note = check_polymerization_compatibility(
+            cid,
+            mol,
+            row.get("polymerization_route") or "",
+            row.get("allow_route_conflict") or "",
+        )
+        if conflict_note:
+            existing_notes = (row.get("synthesis_feasibility_notes") or "").strip()
+            row["synthesis_feasibility_notes"] = (
+                f"{existing_notes}; {conflict_note}" if existing_notes else conflict_note
+            )
         rows.append(apply_text_blocks(row, blocks))
         print(f"  {cid}: ok  {row['molecular_formula']}  {display_mol.GetNumAtoms()} atoms")
     return rows

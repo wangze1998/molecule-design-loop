@@ -5,7 +5,7 @@
 ## 已包含在公开仓库中的内容
 
 - `molecule-design-loop/` —— 主公开 Codex skill
-- `examples/example_design_spec.md` —— 公开示例输入
+- `examples/example_design_spec.md`、`examples/example_polymer_design_spec.md`、`examples/example_polymer_candidates_config.yaml` —— 公开小分子与聚合物示例输入
 - `examples/reviewer.example.json` —— 审阅 / 检索后端选择示例
 - `REVIEWER_SETUP*` —— 在自己电脑上安装和检查审阅后端
 - `optional-skills/research-lit/SKILL.md` —— 可选文献辅助 skill
@@ -27,6 +27,8 @@
 ## 尚未与本地源目录核对的变更
 
 上面那次 `2026-06-06` 核对之后仓库里发生的改动，**尚未**与本地源目录对账：
+
+- `v0.8.0` 新增 `state_manager.py`、`synthesis_gate_helper.py`、`nmr_verify.py`（均带测试）、`examples/example_polymer_design_spec.md` 与 `examples/example_polymer_candidates_config.yaml`；在 `build_candidates.py` 增加 BigSMILES 与聚合路线冲突校验，在 `build_gemini_inputs.py` 增加 `ROUND_N_EXTERNAL_EVIDENCE.csv` 审计槽，并为 `install_molecule_design_loop.sh` 增加 `--target codex|claude|agents|all`。
 
 - `v0.5.0` 新增 `molecule-design-loop/scripts/provenance.py` 和 `test_provenance.py`、
   `references/run-integrity-protocol.md` 和 `templates/change_request_template.md`；给安装脚本

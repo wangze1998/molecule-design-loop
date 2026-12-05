@@ -31,10 +31,18 @@ Required before promoting candidates. May be evidence-only when no retrosynthesi
 ## Recommended column: route alternatives
 
 - `route_alternatives`: compact trade-off profile of 1-3 candidate routes, one entry per route, formatted `route_id | steps | cost | yield_estimate | hazard_flag` and separated by `;`. Give more than one route only when route evidence actually supports it; otherwise record the single route and set `single_route_only`.
+- `stock_match_status`: `exact_in_stock`, `building_block_substructure`, `no_stock_match`, or `stock_not_provided` (derived by `scripts/synthesis_gate_helper.py` from `available_building_blocks[]` or `--stock-csv`).
+- `expected_byproducts_summary`: paper-predicted Δm/z, ΔcLogP, and reversed-phase elution direction for expected route side products / incomplete deprotections / regioisomers.
+- `purification_risk_flag`: `;`-joined flags from `ms_degenerate_isomer`, `coelution_risk`, `late_hydrophobic_adduct`, `shared_chromophore_warning`, or `none`.
+- `fraction_collection_rule`: `collect_all_peaks_until_nmr_confirmed` when any isomer/coelution/shared-chromophore flag fires, else `standard_target_pool_with_ms_check`.
 
 A single scalar `synthesis_cost` collapses the route choice into one number and hides the trade-off. Recording the alternatives keeps the choice visible — a 3-step high-hazard route and a 6-step benign one are different offers, and the chemist, not the loop, should pick between them.
 
 Example: `r1 | 3 | low | low | high_hazard; r2 | 6 | medium | medium | standard_care`
+
+## Bench handoff (`ROUND_N_BENCH_HANDOFF.md`)
+
+Run `scripts/synthesis_gate_helper.py --bench-handoff ROUND_N_BENCH_HANDOFF.md` to emit an experimentalist handoff table (target `[M+H]+`/`[M+Na]+`, expected byproducts, predicted RP elution order, what MS/UV cannot exclude, and orthogonal Step 9.7 NMR checks).
 
 ## Rules
 

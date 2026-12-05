@@ -147,6 +147,9 @@ When showing a polymer, explicitly distinguish the RDKit/xTB finite surrogate fr
 - End groups or initiator-derived caps
 - Polymerization route and protecting-group compatibility
 
+- **BigSMILES & polymerization-route guards (`build_candidates.py`)**: when `bigsmiles` is provided (directly or inside `polymer_spec_json`), `build_candidates.py` checks balanced brackets, valid bonding descriptors (`[$]`, `[<]`, `[>]`), and RDKit-parseable repeat units. It also flags unprotected functional groups incompatible with the declared `polymerization_route` (e.g., free phenols/nitro groups under RAFT/ATRP; carboxylic acids/free OH/protic amines under anionic polymerization) unless `allow_route_conflict: true` is documented with rationale.
+- **Copolymer composition drift**: record optional `reactivity_ratio_note` (estimated $r_1, r_2$ regime) whenever feed ratio may differ from instantaneous chain composition.
+
 ## Non-xTB polymer targets (require external evidence or higher-level simulation)
 
 - Molecular weight, dispersity, yield, and livingness

@@ -56,7 +56,8 @@ STEPS = {
             "candidate_id", "synthesis_gate_status", "make_or_buy_status",
             "route_summary", "route_steps_estimate", "starting_materials_or_building_blocks",
             "synthesis_cost", "time_to_first_sample", "overall_yield_estimate",
-            "hazard_toxicity_flag", "route_alternatives", "synthesis_gate_reason",
+            "hazard_toxicity_flag", "route_alternatives", "purification_risk_flag",
+            "expected_byproducts_summary", "synthesis_gate_reason",
         ],
         "gate_required": False,
     },
@@ -127,6 +128,10 @@ XTB_COLUMN_ALIASES = {
     "geometry_warning": ["geometry_sanity"],
     "notes": ["convergence_failure_reason"],
 }
+EXTERNAL_EVIDENCE_COLUMNS = [
+    "candidate_id", "tool_name", "metric_name", "raw_value", "unit",
+    "model_scope_limit", "notes",
+]
 
 
 def csv_subset(path, columns, aliases=None):
@@ -230,6 +235,18 @@ def evidence_section(paths):
             "job is to state which design objectives have no direct evidence.\n"
         )
 
+    ext = paths.get("external_evidence")
+    if ext and os.path.exists(ext):
+        ext_body, ext_missing = csv_subset(ext, EXTERNAL_EVIDENCE_COLUMNS)
+        if ext_body:
+            heading = (
+                f"From `{os.path.basename(ext)}` "
+                "(external oracle evidence -- audit every claim against `model_scope_limit`):"
+            )
+            if ext_missing:
+                heading += f"\n\nExternal evidence columns absent: {', '.join(ext_missing)}."
+            lines.append(heading + "\n" + fence(ext_body))
+
     state = paths.get("state")
     if state and os.path.exists(state):
         try:
@@ -280,6 +297,7 @@ def main():
         "candidates": candidates,
         "gate": os.path.join(round_dir, f"ROUND_{round_no}_SYNTHESIS_FEASIBILITY.csv"),
         "xtb": os.path.join(round_dir, f"ROUND_{round_no}_XTB_RESULTS.csv"),
+        "external_evidence": os.path.join(round_dir, f"ROUND_{round_no}_EXTERNAL_EVIDENCE.csv"),
         "state": os.path.join(round_dir, "DESIGN_LOOP_STATE.json"),
         "xtb_extra_columns": [c.strip() for c in args.xtb_extra_columns.split(",") if c.strip()],
     }

@@ -1,0 +1,122 @@
+# Worked polymer example for scripts/build_candidates.py + render_candidate_gallery.py
+#
+#   python3 molecule-design-loop/scripts/build_candidates.py \
+#     --config examples/example_polymer_candidates_config.yaml --check-only
+#
+# Generic textbook methacrylate chemistry only (OEGMA / MMA / BMA / TFEMA).
+
+allowed_elements: [C, H, N, O, F]
+
+count_smarts:
+  ester: "C(=O)O[CX4]"
+
+fragments:
+  deg_me:
+    smiles: "CCOCCOC"
+    desc: "2-(2-methoxyethoxy)ethyl side chain"
+    label: "DEGMA"
+  methyl:
+    smiles: "C"
+    desc: "methyl ester side chain"
+    label: "MMA"
+  butyl:
+    smiles: "CCCC"
+    desc: "n-butyl ester side chain"
+    label: "BMA"
+  trifluoroethyl:
+    smiles: "CC(F)(F)F"
+    desc: "2,2,2-trifluoroethyl ester side chain"
+    label: "TFEMA"
+
+chains:
+  methacrylate_raft:
+    start: "C"
+    segment: "CC(C)(C(=O)O{x})"
+    end: "C"
+    display_unit: "[*:1]CC(C)([*:2])C(=O)O{x}"
+    path_smarts: "[CX4H2][CX4](C)(C(=O)O)"
+    path_keep: [0, 1]
+    sidechain_every: [1, 2]
+    counts: {}
+    counts_per_unit: {ester: 1}
+    start_label: "alpha (RAFT R-group model: Me)"
+    end_label: "omega (Z-group surrogate cap: Me)"
+    end_group_model: "alpha: Me (surrogate) / omega: Me (surrogate)"
+    polymerization_route: "RAFT polymerisation"
+    tacticity: "atactic (radical)"
+
+text_blocks:
+  surrogate: >-
+    Finite 4-mer capped surrogate for RDKit/3D visualization only; supports local polarity
+    and steric inspection, not bulk Mn, dispersity, or cloud-point LCST prediction.
+  evidence: >-
+    RDKit surrogate descriptors only. Cloud-point LCST and SEC dispersity require bench measurement.
+
+defaults:
+  design_mode: polymer
+  polymer_design_mode: mechanism_first
+  target_type: copolymer
+  degree_of_polymerization: "40"
+  end_groups: "alpha: Me / omega: Me (surrogate)"
+  zotero_grounding: none
+  computational_evidence_role: "{{evidence}}"
+  surrogate_scope: "{{surrogate}}"
+  xtb_input_model: capped_oligomer
+
+candidates:
+  - candidate_id: P_CTRL
+    chain: methacrylate_raft
+    units: [deg_me, deg_me, deg_me, deg_me]
+    role: control
+    target_type: homopolymer
+    polymer_topology: homopolymer
+    repeat_units: "A=DEGMA:[*:1]CC(C)([*:2])C(=O)OCCOCCOC"
+    comonomer_ratio: "100:0"
+    bigsmiles: "{[][$]CC(C)([$])C(=O)OCCOCCOC[]}"
+    design_move: "100% DEGMA hydrophilic homopolymer baseline"
+    target_constraint: "baseline water solubility without hydrophobic comonomer"
+    rationale: "{candidate_id}: hydrophilic control against which all LCST shifts are judged."
+    expected_proxy_effect: "highest TPSA and lowest cLogP per residue"
+    risk: "cloud point may stay above target 45 degC window"
+    synthesis_hypothesis: "RAFT homopolymerisation of commercial DEGMA"
+    make_or_buy_hint: buy
+    building_block_source: purchasable
+    experimental_readout: "UV-vis turbidimetry (cloud point), 1H NMR, SEC"
+
+  - candidate_id: P1
+    chain: methacrylate_raft
+    units: [deg_me, butyl, deg_me, deg_me]
+    role: lead
+    polymer_topology: random
+    repeat_units: "A=DEGMA:[*:1]CC(C)([*:2])C(=O)OCCOCCOC;B=BMA:[*:1]CC(C)([*:2])C(=O)OCCCC"
+    comonomer_ratio: "A:B = 75:25"
+    bigsmiles: "{[][$]CC(C)([$])C(=O)OCCOCCOC,[$]CC(C)([$])C(=O)OCCCC[]}"
+    reactivity_ratio_note: "methacrylate-methacrylate pair (~r1≈r2≈1); near-random sequence expected"
+    design_move: "incorporate 25 mol% n-butyl methacrylate"
+    target_constraint: "lower cloud point into 32-45 degC range"
+    rationale: "{candidate_id}: single comonomer hydrophobic shift with minimal compositional drift."
+    expected_proxy_effect: "higher cLogP and lower TPSA than P_CTRL"
+    risk: "excessive hydrophobic clustering if BMA fraction exceeds 30%"
+    synthesis_hypothesis: "statistical RAFT copolymerisation of commercial DEGMA and BMA"
+    make_or_buy_hint: buy
+    building_block_source: purchasable
+    experimental_readout: "UV-vis turbidimetry (cloud point), 1H NMR composition, SEC"
+
+  - candidate_id: P2
+    chain: methacrylate_raft
+    units: [deg_me, deg_me, trifluoroethyl, trifluoroethyl]
+    role: lead
+    polymer_topology: block
+    repeat_units: "A=DEGMA:[*:1]CC(C)([*:2])C(=O)OCCOCCOC;B=TFEMA:[*:1]CC(C)([*:2])C(=O)OCC(F)(F)F"
+    comonomer_ratio: "A:B = 50:50"
+    bigsmiles: "{[][$]CC(C)([$])C(=O)OCCOCCOC[$]}{[$]CC(C)([$])C(=O)OCC(F)(F)F[]}"
+    reactivity_ratio_note: "sequential RAFT block extension; check macro-CTA blocking efficiency by SEC"
+    design_move: "block copolymer with fluorinated hydrophobic segment (TFEMA)"
+    target_constraint: "fluorine 19F NMR handle + block assembly contrast"
+    rationale: "{candidate_id}: separates solvophilic and solvophobic blocks while enabling 19F tracking."
+    expected_proxy_effect: "distinct amphiphilic block contrast; fluorinated block increases hydrophobicity"
+    risk: "block macro-CTA incomplete chain extension"
+    synthesis_hypothesis: "two-step sequential RAFT polymerisation from DEGMA macro-CTA"
+    make_or_buy_hint: make_on_demand
+    building_block_source: purchasable
+    experimental_readout: "19F/1H NMR, SEC trace overlay, DLS"

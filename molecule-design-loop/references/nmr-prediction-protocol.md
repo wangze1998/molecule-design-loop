@@ -1,6 +1,6 @@
 # NMR Prediction and Verification Protocol (Step 9.7)
 
-Optional step after xTB screening (Step 9) and before Gemini scoring (Step 11). Claude predicts 1H and 13C NMR spectra for top candidates using its internal chemistry knowledge, and optionally compares predictions against experimental NMR data when available.
+Optional step after xTB screening (Step 9) and before scoring (Step 11). The executor predicts 1H and 13C NMR spectra for top candidates, validates bounds and differential diagnostic peaks via `scripts/nmr_verify.py`, and compares predictions against experimental NMR data when available.
 
 ## Basis
 
@@ -17,7 +17,7 @@ This is sufficient for structure plausibility checks and predicted-vs-experiment
 - **Triggered automatically** when the user provides experimental NMR data in Step 10
 - **Recommended** for candidates approaching synthesis recommendation (Gemini score ≥ 4 or Pareto top-3)
 
-## What Claude predicts
+## What to predict
 
 For each candidate SMILES, predict:
 
@@ -45,11 +45,17 @@ Columns:
 - `dept`: CH3/CH2/CH/C (13C only)
 - `solvent`: assumed solvent
 - `confidence`: high / medium / low
+- `diagnostic_vs_byproduct` (recommended; **mandatory** when Step 5 `purification_risk_flag` flags `ms_degenerate_isomer`, `coelution_risk`, or `shared_chromophore_warning`): signal that distinguishes the target from its top expected byproduct or regioisomer (feeds `ROUND_N_BENCH_HANDOFF.md`)
 - `notes`: any caveats (e.g., "exchange-broadened NH", "rotamers may cause peak doubling")
 
 ## Experimental comparison (when data available)
 
-When the user provides experimental NMR data (in Step 10 or as a separate input), run a predicted-vs-experimental comparison:
+When the user provides experimental NMR data (in Step 10 or as a separate input), run `scripts/nmr_verify.py` rather than hand-computing peak matches or MAE:
+
+```bash
+python3 scripts/nmr_verify.py validate --predictions ROUND_N_NMR_PREDICTIONS.csv --gate-csv ROUND_N_SYNTHESIS_FEASIBILITY.csv
+python3 scripts/nmr_verify.py compare --predictions ROUND_N_NMR_PREDICTIONS.csv --experimental exp_nmr.csv --out ROUND_N_NMR_VERIFICATION.md
+```
 
 ### Matching procedure
 1. Align predicted peaks to experimental peaks by proximity (within ±0.20 ppm for 1H, ±2.0 ppm for 13C).
@@ -99,6 +105,6 @@ Treat NMR predictions as a plausibility check, not a replacement for experimenta
 
 ## Claim integrity
 
-- NMR prediction is a Claude-native capability, not a validated computational chemistry method. Do not treat predicted NMR as equivalent to DFT-computed NMR or experimental NMR.
-- When reporting NMR predictions, always label them as "Claude-predicted" and state the expected error range.
+- NMR prediction is a model-native capability (e.g. Claude-predicted), not a validated computational chemistry method. Do not treat predicted NMR as equivalent to DFT-computed NMR or experimental NMR.
+- When reporting NMR predictions, always label them as `"model-predicted"` (or `"Claude-predicted"`) and state the expected error range.
 - The claim audit (Step 9.5) scope extends to NMR predictions: overclaiming NMR match quality is flagged the same way as overclaiming xTB results.

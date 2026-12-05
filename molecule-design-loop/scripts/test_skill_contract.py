@@ -283,6 +283,44 @@ class TestRunIntegrity(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 2)
         self.assertIn("--read-only", proc.stderr)
+        self.assertIn("--target", proc.stderr)
+
+    def test_multi_target_install_supports_claude_agents_and_all(self):
+        if not (shutil.which("bash") and shutil.which("rsync")):
+            self.skipTest("installer needs bash and rsync")
+        with tempfile.TemporaryDirectory() as root:
+            codex_home = os.path.join(root, "codex")
+            claude_home = os.path.join(root, "claude")
+            agents_home = os.path.join(root, "agents")
+            env = {
+                **os.environ,
+                "CODEX_HOME": codex_home,
+                "CLAUDE_HOME": claude_home,
+                "AGENTS_HOME": agents_home,
+            }
+            try:
+                proc = subprocess.run(
+                    ["bash", os.path.join(REPO, "install_molecule_design_loop.sh"), "--target", "all", "--read-only"],
+                    env=env,
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                for home in (codex_home, claude_home, agents_home):
+                    self.assertTrue(
+                        os.path.exists(os.path.join(home, "skills", "molecule-design-loop", "SKILL.md")),
+                        home,
+                    )
+                bad = subprocess.run(
+                    ["bash", os.path.join(REPO, "install_molecule_design_loop.sh"), "--target", "unknown"],
+                    env=env,
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(bad.returncode, 2)
+            finally:
+                for dirpath, dirnames, filenames in os.walk(root):
+                    for name in dirnames + filenames:
+                        path = os.path.join(dirpath, name)
+                        os.chmod(path, os.stat(path).st_mode | 0o200)
 
 
 class TestReviewerSelection(unittest.TestCase):

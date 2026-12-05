@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.7.0-blue)
+![Status](https://img.shields.io/badge/status-v0.8.0-blue)
 
 **ArtArmAi** is the nickname of this skill; its technical name, used for installation and loading, stays `molecule-design-loop`.
 
@@ -11,7 +11,8 @@ Open agent skill for constraint-driven molecule and polymer design, for Claude C
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [Changelog](CHANGELOG.md) | [Share Package](SHARE_PACKAGE.md)
 
-> **Current release: v0.7.0** (2026-11-29). A readable-polymer release: polymer candidates are stored as repeat units plus metadata (topology, ratio, DP, end groups, optional BigSMILES) instead of one long-chain SMILES, and the gallery opens each polymer with a colour-matched topology bead bar, parameter badges and one `[ ]n`-bracketed drawing per repeat unit. `--polymer-3d` adds a trimer/pentamer 3D view with the main chain highlighted. See [CHANGELOG.md](CHANGELOG.md).
+> **Current release: v0.8.0** (2026-12-05). Bench-ready determinism: new `state_manager.py` (schema `1.3`, SMARTS validation, automatic `loop_calibration`, and calibrated-deference `invalidated_proxies[]`), `synthesis_gate_helper.py` (stock matching, byproduct Δm/z & ΔcLogP purification warnings, `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py` (differential diagnostic peaks & experimental peak matching), BigSMILES + polymerization-route guards in `build_candidates.py`, `ROUND_N_EXTERNAL_EVIDENCE.csv` audit slot, polymer examples, and `--target codex|claude|agents|all` installer support. See [CHANGELOG.md](CHANGELOG.md).
+> Previous: **v0.7.0** (2026-11-29). A readable-polymer release: polymer candidates are stored as repeat units plus metadata (topology, ratio, DP, end groups, optional BigSMILES) instead of one long-chain SMILES, and the gallery opens each polymer with a colour-matched topology bead bar, parameter badges and one `[ ]n`-bracketed drawing per repeat unit. `--polymer-3d` adds a trimer/pentamer 3D view with the main chain highlighted. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.6.0** (2026-11-20). A selectable-reviewer release: the skill never reviews its own candidates, and now you choose who does — Gemini, Codex, Antigravity, DeepSeek or a manual hand-off, directly or as a separate agent session through Agent HUD. The choice is made once (`reviewer.json` or `-- reviewer: …`), a reviewer from the executor's own model family is refused, a backup is used only when the failure proves nothing ran, and every attempt is recorded. At Steps 3.5 and 9.5 the executor may answer the reviewer's critique twice in the same session; the reviewer has the last word. Set it up with [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
 > **Human approval stays mandatory before xTB.** **Zotero MCP and at least one reviewer backend must be configured** for the review steps — see [REVIEWER_SETUP.md](REVIEWER_SETUP.md).
 
@@ -21,12 +22,14 @@ AI agents: read [AGENT_GUIDE.md](AGENT_GUIDE.md) first. It is written for LLM co
 
 ## Project Status
 
-- Current release: `v0.7.0` — readable polymers: repeat units + metadata instead of long-chain SMILES, topology bead bar, bracketed monomer cards, optional 3D oligomer; builds on the v0.6.0 selectable-reviewer release
+- Current release: `v0.8.0` — bench-ready determinism: `state_manager.py` (schema `1.3` + `invalidated_proxies[]`), `synthesis_gate_helper.py` (byproduct Δm/z & ΔcLogP warnings + `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py`, BigSMILES + polymerization-route guards, external oracle audit slot, polymer examples, and multi-host installer
 - Repo focus: modular agent skill for Zotero-grounded, adversarially reviewed molecular design
 - Release notes: [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - Share-package scope: [SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## Release Track
+
+**v0.8.0** (2026-12-05) — Bench-ready determinism & polymer guards. Closes the remaining manual JSON/CSV bookkeeping gaps in Steps 5, 9.7, and 12 and guards purification handoff: `scripts/state_manager.py` validates `killed_motifs[].smarts`, aggregates `loop_calibration`, and records `invalidated_proxies[]` (`schema_version: "1.3"`, freezing falsified computational proxies after experimental feedback); `scripts/synthesis_gate_helper.py` checks `available_building_blocks` stock matches, computes paper-first Δm/z and ΔcLogP purification risks (flagging `ms_degenerate_isomer`, `coelution_risk`, `late_hydrophobic_adduct`, `shared_chromophore_warning`), ingests optional retrosynthesis JSON, and writes `ROUND_N_BENCH_HANDOFF.md`; `scripts/nmr_verify.py` enforces `diagnostic_vs_byproduct` peaks for flagged isomer/co-elution risks and computes deterministic peak matching; `build_candidates.py` validates `bigsmiles` syntax and polymerization-route vs functional-group conflicts; `build_gemini_inputs.py` adds the `ROUND_N_EXTERNAL_EVIDENCE.csv` slot for Step 9.5 auditing; `install_molecule_design_loop.sh` adds `--target codex|claude|agents|all`; and `examples/` adds a worked RAFT copolymer example.
 
 **v0.7.0** (2026-11-29) — Readable polymers. Polymer rows were drawn the small-molecule way, as one long capped oligomer, which turned into a tangle no one could read. A polymer is now recorded as repeat units plus metadata — `polymer_topology` (homopolymer, random, block, alternating, gradient, graft), `repeat_units` (PSMILES-style fragments with `[*:1]`/`[*:2]` handles), ratio, `degree_of_polymerization`, `end_groups`, optional `bigsmiles`, or all of it in one `polymer_spec_json`. `render_candidate_gallery.py` opens each polymer card with a topology bead bar whose colours match the monomer cards below it (unit A blue, B orange, Okabe-Ito), badges for topology / DP / ratio / end groups, and one RDKit drawing per repeat unit with SRU `[ ]n` brackets; the long-chain surrogate drawing moves into a collapsed check view. `--polymer-3d` (with `--oligomer-length 3|5`) embeds a 3Dmol.js view of a short H-capped oligomer: main chain and its C=O as thick sticks, side chains thin, carbons coloured by monomer, heteroatoms by element. The 3D geometry is a display aid, never the approved RDKit/xTB surrogate.
 
@@ -87,6 +90,9 @@ Every script takes `--help`, writes to a file you name, and has tests next to it
 | `inspect_round.py` | bounded views of a round file: `summary`, `cols`, `row`, `grep`, `check`, `html` | stdlib |
 | `provenance.py` | `snapshot` / `verify` / `diff` the skill files, locked spec and environment a round ran on; names every changed file | stdlib |
 | `reviewer_route.py` | pick the reviewer and search backend (Gemini, Codex, Antigravity, DeepSeek, manual; direct or through Agent HUD), with safe fallback and an independence check | stdlib |
+| `synthesis_gate_helper.py` | validate Step 5 enums, match stock building blocks, compute byproduct Δm/z & ΔcLogP risks, ingest retrosynthesis JSON, emit `ROUND_N_BENCH_HANDOFF.md` | RDKit, PyYAML |
+| `nmr_verify.py` | validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR peak lists | stdlib |
+| `state_manager.py` | init/verify `DESIGN_LOOP_STATE.json` (1.3), validate SMARTS, record `invalidated_proxies[]`, compute `loop_calibration` | RDKit |
 
 Start from [`examples/example_candidates_config.yaml`](examples/example_candidates_config.yaml):
 
@@ -103,6 +109,7 @@ python3 -m pytest molecule-design-loop/scripts
 
 ## What's New
 
+- **2026-12-05** — v0.8.0: bench-ready determinism — `state_manager.py` (schema `1.3`), `synthesis_gate_helper.py` + `ROUND_N_BENCH_HANDOFF.md`, `nmr_verify.py`, BigSMILES + polymerization-route guards, external evidence audit slot, polymer examples, and `--target codex|claude|agents|all`. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-29** — v0.7.0: readable polymers — repeat units + metadata, topology bead bar, bracketed monomer cards, optional 3D oligomer view. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-20** — v0.6.0: selectable reviewers — choose who reviews and who searches, reach them directly or through Agent HUD, with safe fallback, an independence check and a rebuttal exchange. Setup: [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-12** — v0.5.0: run integrity — the skill is read-only during a run, rule changes go through a change request, and every round is snapshotted and verified (`scripts/provenance.py`). See [CHANGELOG.md](CHANGELOG.md).
@@ -170,7 +177,7 @@ Both small-molecule and polymer/material design are supported. Polymer candidate
 Install the main skill:
 
 ```bash
-bash install_molecule_design_loop.sh
+bash install_molecule_design_loop.sh --target all   # or codex | claude | agents
 ```
 
 Install the main skill plus the optional literature helper:
@@ -194,6 +201,7 @@ Invoke the skill in Codex:
 Example input files:
 
 - [`examples/example_design_spec.md`](examples/example_design_spec.md)
+- [`examples/example_polymer_design_spec.md`](examples/example_polymer_design_spec.md) & [`examples/example_polymer_candidates_config.yaml`](examples/example_polymer_candidates_config.yaml)
 - [`molecule-design-loop/templates/design_spec_template.md`](molecule-design-loop/templates/design_spec_template.md)
 
 Default install target:
@@ -257,6 +265,13 @@ Packaging details are documented in [SHARE_PACKAGE.md](SHARE_PACKAGE.md).
 - Human structural review happens before xTB
 - Rejected candidates and rejection reasons are kept for later refinement
 - Candidate rounds should test interpretable design moves, not near-duplicate noise
+
+## Non-Goals
+
+- **No `--quick` flag to skip adversarial review or novelty checks**: skipping independent checks undermines the loop; Steps 1–7 already require zero quantum-chemistry compute.
+- **No short-oligomer gas-phase MD previews**: 3-mer/5-mer MD animations cannot predict bulk $T_g$, crystallinity, or phase separation and invite false confidence.
+- **No black-box generative proposer inside the core loop**: every candidate must trace to `LIT_PACKET.md` or carry an explicit hypothesis; external predictors connect only through `ROUND_N_EXTERNAL_EVIDENCE.csv` and Step 9.5 claim auditing.
+- **No black-box Bayesian surrogate over 1–5 wet-lab endpoints**: small-sample experimental feedback is handled honestly via deterministic `killed_motifs[]` SMARTS exclusions and explicit `invalidated_proxies[]` freezes.
 
 ## Requirements
 

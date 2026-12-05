@@ -39,6 +39,14 @@ The packet copies this step's `system:` block verbatim, then the locked spec and
 raw columns this step needs. "Raw artifacts, never a summary" is about what the
 reviewer reads; it does not require moving the bytes through the conversation.
 
+## Optional external oracle slot (`ROUND_N_EXTERNAL_EVIDENCE.csv`)
+
+When external predictors run outside this repo (docking scores, structure-prediction confidence such as Boltz-2/AF3 `ipTM`/`pLDDT`, retrosynthesis scores, or ML property surrogates), record them in `ROUND_N_EXTERNAL_EVIDENCE.csv` with columns:
+
+`candidate_id, tool_name, metric_name, raw_value, unit, model_scope_limit, notes`
+
+`build_gemini_inputs.py --steps 9.5` attaches this file automatically so every external metric is audited under the exact same `overclaim` / `no_direct_evidence` rules as xTB.
+
 ## Output: ROUND_N_CLAIM_AUDIT.md
 
 ```markdown

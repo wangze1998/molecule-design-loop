@@ -214,6 +214,7 @@ Recommended columns:
 - `forbidden_condition_hit`
 - `protecting_group_burden`
 - `purification_or_stability_risk`
+- `stock_match_status`, `expected_byproducts_summary`, `purification_risk_flag`, `fraction_collection_rule` (derived by `scripts/synthesis_gate_helper.py`; feeds `ROUND_N_BENCH_HANDOFF.md`)
 - `next_route_action`: `promote`, `revise`, `needs_route_work`, `buy`, or `kill`
 
 Rules:

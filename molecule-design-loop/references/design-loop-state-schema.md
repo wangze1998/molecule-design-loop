@@ -12,7 +12,7 @@ It is **not** a free-form scratchpad. The fields below are a contract: Step 3 (c
 
 ## Top-level keys
 
-- `schema_version`: string, currently `"1.2"`. `1.1` added `provenance` and `change_requests`; `1.2` adds `reviewer_routes`. An older file without them is still valid and gains them at its next round.
+- `schema_version`: string, currently `"1.3"`. `1.1` added `provenance` and `change_requests`; `1.2` added `reviewer_routes`; `1.3` adds `invalidated_proxies` (calibrated deference: freeze computational proxies falsified by experiment). An older file without them is still valid and gains them at its next round. Use `scripts/state_manager.py` rather than hand-editing JSON.
 - `design_mode`: `"small_molecule"` or `"polymer"`.
 - `current_round`: integer, the round just completed.
 - `max_rounds`: integer (matches `MAX_ROUNDS`).
@@ -23,6 +23,7 @@ It is **not** a free-form scratchpad. The fields below are a contract: Step 3 (c
 - `scaffold_families_explored`: array of strings — Murcko scaffold families already covered.
 - `evidence_gaps`: array of strings — properties still lacking evidence.
 - `hypotheses_to_revisit`: array of strings — ideas parked for a later round.
+- `invalidated_proxies`: array — computational proxies falsified by experiment and frozen/demoted for future rounds (see below).
 - `experimental_endpoints`: array — measured endpoints carried from `ROUND_N_EXPERIMENT_RESULTS.csv`.
 - `loop_calibration`: object — the loop's own track record: what it promoted vs. what actually worked (see below).
 - `provenance`: array — which skill version, spec and environment each round ran on, and every verify (see below).
@@ -39,6 +40,16 @@ It is **not** a free-form scratchpad. The fields below are a contract: Step 3 (c
 - `failure_source`: one of `rdkit`, `synthesis_gate`, `xtb`, `experiment`, `adversarial_review`, `user`.
 - `killed_in_round`: integer.
 - `evidence_ref`: pointer to the round artifact that justifies the kill, e.g. `"ROUND_1_EXPERIMENT_RESULTS.csv:cand_07"` or `"ROUND_1_GEMINI_ADVERSARIAL_REVIEW.md"`.
+
+### `invalidated_proxies[]` (each object)
+
+- `proxy_id`: stable id, e.g. `"px_r1_01"`.
+- `proxy_name`: computational metric or rule falsified (e.g. `"gas_phase_xtb_dipole"`).
+- `invalidated_in_round`: integer.
+- `reason`: short text — what experiment contradicted it.
+- `evidence_ref`: pointer to `ROUND_N_EXPERIMENT_RESULTS.csv:<id>`.
+- `replacement_hypothesis`: what physical descriptor or test replaces it next round.
+- `status`: `frozen` (cannot support a Step 11 score increase), `demoted` (low confidence only), or `reinstated`.
 
 ### `failed_reactions[]` (each object)
 
@@ -153,8 +164,8 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
 - **Step 1** writes `available_building_blocks[]` from the locked design spec's known-materials / preferred-vendor fields.
 - **Step 3** opens `provenance[]` for the round with a snapshot (see [run-integrity-protocol.md](run-integrity-protocol.md)), then reads `killed_motifs[]` and excludes any candidate matching a killed `smarts` or `murcko_scaffold`, unless the candidate carries an explicit documented rescue hypothesis in its `rationale`. It also biases a portion of the round toward `available_building_blocks[]` (tagged `building_block_source`).
 - **Step 4** assembles `--forbidden-smarts` as the union of the design spec's `forbidden_motifs` and every `killed_motifs[].smarts`.
-- **Step 11** may read `successful_moves[]` and `evidence_gaps[]` to inform ranking and revision hints.
-- **Step 12** writes new `killed_motifs[]` / `failed_reactions[]` entries from experimental `failure_mode` and adversarial `likely_lab_failure_mode`, so the next round excludes them automatically. It also updates `loop_calibration` by comparing what the previous round promoted against what the experiments returned.
+- **Step 11** may read `successful_moves[]`, `evidence_gaps[]`, and `invalidated_proxies[]` (`frozen` proxies cannot support a score boost).
+- **Step 12** runs `scripts/state_manager.py` to append `killed_motifs[]` / `failed_reactions[]` / `invalidated_proxies[]` entries, validate SMARTS, and update `loop_calibration` deterministically.
 - **Steps 7, 11, 12** append a verification to the round's `provenance[]` entry and stop on anything but `ok` (or a `spec_drift` the user approved).
 - **Any step** may append to `change_requests[]`; an `open` request stops the run at that step.
 - **Step 0** appends the round's resolved routes to `reviewer_routes[]`; **Steps 1.5-B, 3.5, 5.5, 9.5, 11** append each attempt.
@@ -164,7 +175,7 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
 
 ```json
 {
-  "schema_version": "1.2",
+  "schema_version": "1.3",
   "design_mode": "small_molecule",
   "current_round": 1,
   "max_rounds": 3,
@@ -206,6 +217,17 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
   "scaffold_families_explored": ["biphenyl", "naphthalene"],
   "evidence_gaps": ["no solubility measurement for any candidate"],
   "hypotheses_to_revisit": ["thiophene-for-phenyl swap if potency stalls"],
+  "invalidated_proxies": [
+    {
+      "proxy_id": "px_r1_01",
+      "proxy_name": "gas_phase_xtb_dipole",
+      "invalidated_in_round": 1,
+      "reason": "did not track measured aqueous solubility rank",
+      "evidence_ref": "ROUND_1_EXPERIMENT_RESULTS.csv:cand_05",
+      "replacement_hypothesis": "use HBD count and TPSA instead",
+      "status": "frozen"
+    }
+  ],
   "experimental_endpoints": [
     {
       "candidate_id": "cand_03",
