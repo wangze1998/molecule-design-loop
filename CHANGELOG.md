@@ -4,6 +4,48 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.10.0 — 2026-12-09
+
+Preflight and calibrated deference, enforced. v0.9.0 made the calculation a
+request; this release checks the request before the user is asked to approve
+it, and keeps proxies an experiment falsified out of it.
+
+### Added
+
+- **`property_provider.py preflight`** (new Step 7.5, run before the Step 7
+  question). Writes `ROUND_N_PREFLIGHT.md`: a routing table (property →
+  provider, method, tool version, evidence level, gate) and blockers —
+  properties no provider serves, candidates a provider would refuse
+  (unparseable, missing column, `charge` contradicting the SMILES, a
+  multiplicity the electron count does not allow, embedding failure), xTB not
+  available, and frozen sources with their evidence and replacement hypothesis.
+  Demoted sources are notes. No calculation runs. `--strict` exits 2.
+- **Frozen-proxy refusal** in `run --state`. A property whose provider, method
+  or name matches an `invalidated_proxies[]` entry with status `frozen` is
+  refused, checked against the current state on every request and before the
+  cache — a value cached before the freeze cannot be served after it.
+  `--ignore-frozen` records refused rows (`cache=refused_frozen`) instead of
+  stopping. `demoted` sources compute with `gate=demoted:<id>` and a note that
+  they cannot raise a score. Names match exactly, never by substring
+  (`property_providers/state.py`).
+- **Schema 1.4**: `property_runs[]` in `DESIGN_LOOP_STATE.json` (property,
+  provider, method, tool version, evidence level, cache hits, computed,
+  failed). `state_manager.py record-round --property-runs-json` ingests the
+  `run --runs-json` summary; `--property-run` takes one entry. Stub runs are
+  refused. Schema 1.3 files verify unchanged and upgrade on the next write.
+- `gate` column in `ROUND_N_PROPERTIES.csv`.
+- Tests: frozen value cached before the freeze is refused after it; demoted
+  labelling; exact-name matching; every preflight blocker; 1.3 → 1.4 upgrade is
+  idempotent; Step 11 with a whole score column `unknown` degrades to
+  `not_assessed` instead of failing.
+
+### Changed
+
+- `SKILL.md` adds Step 7.5; Step 9 passes `--state`. `design-loop-state-schema.md`,
+  `property-provider-protocol.md` and `AGENT_GUIDE.md` updated.
+
+---
+
 ## v0.9.0 — 2026-12-08
 
 Steps 8–9 scripted. xTB was the last calculation the model ran by hand: a failed

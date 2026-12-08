@@ -4,6 +4,38 @@
 
 ---
 
+## v0.10.0 — 2026-12-09
+
+预检与校准弃权真正落地。v0.9.0 把计算变成请求；本版在请用户审批之前先检查这个请求，
+并把被实验证伪的代理挡在外面。
+
+### 新增
+
+- **`property_provider.py preflight`**（新的第 7.5 步，在第 7 步提问之前运行）。写出
+  `ROUND_N_PREFLIGHT.md`：路由表（性质 → 提供者、方法、工具版本、证据等级、闸门）与阻断项——
+  没有提供者能给的性质、提供者会拒收的候选（无法解析、缺列、`charge` 与 SMILES 矛盾、电子数
+  不允许的多重度、嵌入失败）、xTB 不可用，以及被冻结的来源（附证据与替代假设）。被降级的来源
+  列为备注。不运行任何计算。`--strict` 时有阻断项则退出码为 2。
+- **`run --state` 拒收冻结代理。** 性质的提供者、方法或名称与 `invalidated_proxies[]` 中状态
+  为 `frozen` 的条目匹配时一律拒收；每次请求都对照当前状态、并在查缓存之前检查——冻结之前缓存
+  的值在冻结之后不会被复用。`--ignore-frozen` 改为记录拒收行（`cache=refused_frozen`）而不中止。
+  `demoted` 来源照算，带 `gate=demoted:<id>` 和「不能抬高分数」的备注。名称精确匹配，绝不按子串
+  （`property_providers/state.py`）。
+- **Schema 1.4**：`DESIGN_LOOP_STATE.json` 新增 `property_runs[]`（性质、提供者、方法、工具版本、
+  证据等级、缓存命中数、实算数、失败数）。`state_manager.py record-round --property-runs-json`
+  直接读入 `run --runs-json` 的汇总；`--property-run` 接收单条。拒绝记录 stub 运行。Schema 1.3
+  文件原样通过校验，下次写入时升级。
+- `ROUND_N_PROPERTIES.csv` 新增 `gate` 列。
+- 测试：冻结前缓存的值在冻结后被拒收；降级标记；精确名称匹配；每一种预检阻断项；1.3 → 1.4
+  升级幂等；整列分数为 `unknown` 时第 11 步降级为 `not_assessed` 而不报错。
+
+### 变更
+
+- `SKILL.md` 新增第 7.5 步，第 9 步加 `--state`。同步更新 `design-loop-state-schema.md`、
+  `property-provider-protocol.md` 与 `AGENT_GUIDE.md`。
+
+---
+
 ## v0.9.0 — 2026-12-08
 
 第 8–9 步脚本化。xTB 是最后一个由模型手工跑的计算：失败的任务可能以数字进入

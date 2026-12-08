@@ -10,10 +10,11 @@ frozen rather than silently kept in Step 11 scoring (calibrated deference).
 
 Subcommands
 -----------
-  init                    Create a fresh schema 1.3 DESIGN_LOOP_STATE.json
+  init                    Create a fresh schema 1.4 DESIGN_LOOP_STATE.json
   verify                  Validate state schema, SMARTS syntax, and calibration rules
   export-forbidden-smarts Print deduplicated SMARTS from killed_motifs (+ extras)
-  record-round            Append round kills, invalidated proxies, experiments, calibration
+  record-round            Append round kills, invalidated proxies, experiments,
+                          calibration and property runs (schema 1.4)
 
 Usage
 -----
@@ -40,7 +41,7 @@ except ImportError:  # pragma: no cover - import guard
 
 RDLogger.DisableLog("rdApp.*")
 
-SCHEMA_VERSION = "1.3"
+SCHEMA_VERSION = "1.4"
 VALID_DESIGN_MODES = {"small_molecule", "polymer"}
 VALID_FAILURE_SOURCES = {
     "rdkit",
@@ -100,6 +101,7 @@ def default_state(mode: str = "small_molecule", max_rounds: int = 3) -> dict:
         "provenance": [],
         "change_requests": [],
         "reviewer_routes": [],
+        "property_runs": [],
         "notes": "",
     }
 
@@ -180,6 +182,26 @@ def validate_invalidated_proxy(entry: object, index: int) -> None:
         )
 
 
+def validate_property_run(entry: object, index: int) -> None:
+    """A property_runs[] record: who answered a property request, and how.
+
+    It lets a number in a round file be traced to its provider without re-reading
+    the provider's output, and it makes reuse visible: a value served from the
+    cache is not a fresh calculation, and DESIGN_REPORT.md must be able to say so.
+    """
+    if not isinstance(entry, dict):
+        raise StateError(f"property_runs[{index}] must be an object")
+    for key in ("round", "property", "provider", "method", "evidence_level"):
+        if key not in entry or entry[key] in (None, ""):
+            raise StateError(f"property_runs[{index}] missing required field {key!r}")
+    if not isinstance(entry["round"], int) or isinstance(entry["round"], bool):
+        raise StateError(f"property_runs[{index}].round must be an integer")
+    for key in ("cache_hits", "computed", "failed"):
+        value = entry.get(key, 0)
+        if not isinstance(value, int) or isinstance(value, bool) or value < 0:
+            raise StateError(f"property_runs[{index}].{key} must be a non-negative integer")
+
+
 def verify_state(data: dict) -> None:
     missing = sorted(REQUIRED_BASE_KEYS - set(data.keys()))
     if missing:
@@ -206,6 +228,10 @@ def verify_state(data: dict) -> None:
         if pid in seen_proxies:
             raise StateError(f"duplicate invalidated_proxies proxy_id: {pid!r}")
         seen_proxies.add(pid)
+
+    # Schema 1.3 files have no property_runs; that is valid, not an error.
+    for i, entry in enumerate(data.get("property_runs") or []):
+        validate_property_run(entry, i)
 
     cal = data.get("loop_calibration")
     if not isinstance(cal, dict):
@@ -325,10 +351,37 @@ def cmd_record_round(args: argparse.Namespace) -> int:
     data["schema_version"] = SCHEMA_VERSION
     data.setdefault("invalidated_proxies", [])
     data.setdefault("experimental_endpoints", [])
+    data.setdefault("property_runs", [])
     cal = data.setdefault(
         "loop_calibration",
         {"rounds": [], "prediction_vs_outcome": [], "known_bias": [], "calibration_summary": ""},
     )
+
+    incoming_runs = []
+    for raw in args.property_run:
+        try:
+            incoming_runs.append(json.loads(raw))
+        except json.JSONDecodeError as exc:
+            raise StateError(f"--property-run is not valid JSON: {exc}") from exc
+    if args.property_runs_json:
+        try:
+            summary = json.loads(Path(args.property_runs_json).read_text("utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            raise StateError(f"--property-runs-json unreadable: {exc}") from exc
+        for route in summary.get("routes") or []:
+            incoming_runs.append({k: route.get(k) for k in (
+                "property", "provider", "method", "tool_version", "evidence_level",
+                "cache_hits", "computed", "failed")})
+    for item in incoming_runs:
+        if isinstance(item, dict):
+            item.setdefault("round", args.round)
+            if item.get("tool_version") is None:
+                item.pop("tool_version", None)
+        validate_property_run(item, len(data["property_runs"]))
+        if item.get("evidence_level") == "stub_not_evidence":
+            raise StateError("refusing to record a stub provider run in design state: "
+                             "stub values are not evidence")
+        data["property_runs"].append(item)
 
     existing_motif_ids = {m["motif_id"] for m in data.get("killed_motifs") or []}
     for raw in args.kill_motif:
@@ -515,7 +568,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_init = sub.add_parser("init", help="Initialize a new schema 1.3 DESIGN_LOOP_STATE.json")
+    p_init = sub.add_parser("init", help="Initialize a new schema 1.4 DESIGN_LOOP_STATE.json")
     p_init.add_argument("--out", required=True)
     p_init.add_argument("--mode", default="small_molecule", choices=sorted(VALID_DESIGN_MODES))
     p_init.add_argument("--max-rounds", type=int, default=3)
@@ -538,6 +591,10 @@ def build_parser() -> argparse.ArgumentParser:
     p_rec.add_argument("--experiments-csv")
     p_rec.add_argument("--kill-motif", action="append", default=[])
     p_rec.add_argument("--invalidate-proxy", action="append", default=[])
+    p_rec.add_argument("--property-run", action="append", default=[],
+                       help="one property_runs[] entry as JSON")
+    p_rec.add_argument("--property-runs-json",
+                       help="the --runs-json summary written by property_provider.py run")
     return parser
 
 
