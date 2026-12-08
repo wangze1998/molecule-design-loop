@@ -3,7 +3,7 @@ name: "molecule-design-loop"
 description: "Constraint-driven design loop for small molecules, polymers and materials. Use when the user asks to design molecules, ligands, inhibitors, hosts, catalysts, dyes, photoswitches, monomers, repeat units or copolymers against a written design spec; for SAR-guided analog series; or for an autonomous design round with literature grounding, RDKit filtering, synthesis-feasibility triage, structural review before calculation, optional xTB evidence, and scored iteration. Mines the user's Zotero library and searches current literature in parallel. Nickname: ArtArmAi. Triggers: ArtArmAi, molecule design loop, design a series, 分子设计, 设计一轮候选物, candidate generation, scaffold optimisation, polymer repeat-unit design."
 license: "MIT"
 metadata:
-  version: "0.8.0"
+  version: "0.9.0"
   requires: "Python 3.9+, RDKit; PyYAML for build_candidates.py / synthesis_gate_helper.py"
 ---
 
@@ -142,7 +142,7 @@ output by hand. `--help` on any script lists its flags.
 | 5.5 | Prior-art / novelty check | [novelty-check-protocol.md](references/novelty-check-protocol.md) | `build_gemini_inputs.py --steps 5.5` |
 | 6 | Render the HTML gallery | [polymer-design-mode.md](references/polymer-design-mode.md) for polymers (topology bar + monomer cards; `--polymer-3d` optional) | `render_candidate_gallery.py` |
 | 7 | **Stop. Get structural approval.** | [templates/xtb_approval_template.md](templates/xtb_approval_template.md) | `provenance.py verify` |
-| 8–9 | Select and run xTB jobs | [xtb-integrity-rules.md](references/xtb-integrity-rules.md) | — |
+| 8–9 | Run the approved calculations | [property-provider-protocol.md](references/property-provider-protocol.md), [xtb-integrity-rules.md](references/xtb-integrity-rules.md) | `property_provider.py run` |
 | 9.5 | Result-to-claim audit | [claim-audit-protocol.md](references/claim-audit-protocol.md) | `build_gemini_inputs.py --steps 9.5` |
 | 9.7 | NMR prediction / verification (optional) | [nmr-prediction-protocol.md](references/nmr-prediction-protocol.md) | `nmr_verify.py` |
 | 10 | Ingest experimental feedback | [candidate_schema.md](references/candidate_schema.md) | — |
@@ -178,8 +178,11 @@ as a topology bar above bracketed monomer drawings. It must exist before any xTB
 stop and ask. Do not start xTB until the user approves; record the approved ids in
 `DESIGN_LOOP_STATE.json`.
 
-**9 — xTB.** Smallest useful calculation first. Record optimisation status, energy,
-HOMO/LUMO/gap, dipole, geometry sanity, and any convergence failure. For polymers,
+**9 — Calculate.** Smallest useful calculation first, on the approved ids only,
+through `property_provider.py run --xtb-results`: never type an xTB number into a
+round file. A value counts only after convergence and a bond-graph check against
+the SMILES; a cached one is reused only for the same geometry, charge, spin,
+method and xTB version. Never pass `--allow-stub` in a design round. For polymers,
 report the capped oligomer surrogate only — never extrapolate to Mn, dispersity,
 Tg, modulus or morphology.
 
@@ -267,11 +270,11 @@ Everything lands in `molecule-design-stage/`:
 `ROUND_N_CANDIDATES.csv` · `ROUND_N_GEMINI_ADVERSARIAL_REVIEW.md` ·
 `ROUND_N_FILTERED.csv` · `ROUND_N_SYNTHESIS_FEASIBILITY.csv` · `ROUND_N_BENCH_HANDOFF.md` ·
 `ROUND_N_NOVELTY_CHECK.md` · `ROUND_N_CANDIDATE_GALLERY.html` ·
-`ROUND_N_POLYMER_DESIGN.html` · `ROUND_N_XTB_APPROVAL.md` · `ROUND_N_XTB_RESULTS.csv` ·
+`ROUND_N_POLYMER_DESIGN.html` · `ROUND_N_XTB_APPROVAL.md` · `ROUND_N_XTB_RESULTS.csv` · `ROUND_N_PROPERTIES.csv` ·
 `ROUND_N_EXTERNAL_EVIDENCE.csv` · `ROUND_N_CLAIM_AUDIT.md` · `ROUND_N_NMR_PREDICTIONS.csv` · `ROUND_N_NMR_VERIFICATION.md` ·
 `ROUND_N_EXPERIMENT_RESULTS.csv` · `ROUND_N_DECISION.md` · `ROUND_N_PROVENANCE.json` ·
 `ROUND_N_CHANGE_REQUEST.md` · `DESIGN_LOOP_STATE.json` · `reviewer.json` · `_reviews/` ·
-`DESIGN_REPORT.md` · `xtb_jobs/`
+`DESIGN_REPORT.md` · `xtb_jobs/` · `property_cache.sqlite`
 
 `DESIGN_LOOP_STATE.json` is the cross-round memory and the handoff file. Update it in
 place; never overwrite earlier rounds.
@@ -291,6 +294,7 @@ place; never overwrite earlier rounds.
 | `synthesis_gate_helper.py` | validate Step 5 enums, stock matches, byproduct Δm/z & ΔcLogP risks, and `ROUND_N_BENCH_HANDOFF.md` |
 | `nmr_verify.py` | validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR (stdlib only) |
 | `state_manager.py` | validate SMARTS, compute `loop_calibration`, and record `invalidated_proxies[]` in `DESIGN_LOOP_STATE.json` |
+| `property_provider.py` | Steps 8–9: route property requests to providers (RDKit, xTB), check xTB charge, spin and topology, cache by geometry |
 
 When a new helper is needed: one entrypoint, reusable parts, per-run config. Never
 hard-code a round number, molecule, path or threshold; read evolving constraints from

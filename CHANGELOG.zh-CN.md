@@ -4,6 +4,52 @@
 
 ---
 
+## v0.9.0 — 2026-12-08
+
+第 8–9 步脚本化。xTB 是最后一个由模型手工跑的计算：失败的任务可能以数字进入
+`ROUND_N_XTB_RESULTS.csv`，同样的片段每轮重算，也没有任何东西检查优化后的结构还是不是
+它名下的那个分子。本版把这一步变成由提供者回答的请求，并在答案计数之前先检查它。
+
+### 新增
+
+- **`scripts/property_provider.py`**（`list`、`run`、`cache`）及 **`scripts/property_providers/`**
+  子包（`base`、`cache`、`rdkit_provider`、`xtb_provider`、`stub_provider`）。每个提供者声明能给
+  哪些性质、需要哪些输入列、答案是否依赖几何、证据等级，并把证据等级打在每个值上。
+- **xTB 保真校验。** 电荷取 SMILES 的形式电荷，`charge` 列与之矛盾即判失败；多重度按自由基
+  电子数推出，且须与电子数奇偶一致；优化必须报告收敛；从优化后几何识别出的成键图必须与
+  SMILES 的分子图一致——质子转移或断键一律判 `fail` 并写明丢失/新增的键，绝不作为结果。
+  若输入几何上的成键识别就已与 SMILES 不一致，该行标 `warn` 且不进缓存。
+- **结果缓存**（SQLite、WAL、忙等超时）。依赖几何的值按坐标摘要（10⁻⁴ Å）+ 电荷 + 多重度 +
+  方法 + 参数（含完整构象协议与种子）+ xTB 版本建键；与几何无关的值按规范同分异构 SMILES +
+  RDKit 版本建键。同一分子的两个构象绝不共用一条记录。失败结果会记录，但默认重试而不复用
+  （`--reuse-failed` 可改为复用）。
+- **批量运行。** 每个分子一个任务目录，保留 `input.xyz`、`xtbopt.xyz`、`xtb.out`
+  （`raw_output_dir`）；每个分子单独 `--timeout`；每个任务结束即写缓存，中断后重跑即续跑。
+- **输出。** `ROUND_N_PROPERTIES.csv`（每个值一行、完整来源）和按 `candidate_schema.md` 格式
+  写出的 `ROUND_N_XTB_RESULTS.csv`（`xtb_status` 为 pass / warn / fail / not_run，聚合物列原样
+  带过）。有测试用 `build_gemini_inputs.py` 自己的读取函数读它，断言第 9.5 步审计包读得到全部
+  核心列。
+- **`references/property-provider-protocol.md`。**
+- 测试：`test_property_provider.py`（用假 `xtb` 可执行文件覆盖收敛、不收敛、断键、崩溃、超时；
+  PATH 上有真实 xtb 时另跑一个单点）。契约测试现在也检查子包模块。
+
+### 修复（发布前发现，记下来是因为这个坑有普遍性）
+
+- 偶极矩最初从 xTB 输出中最后一行 `full:` 读取，而那一行属于四极矩块：苯被读成 −2.8 D。
+  现在只在 `molecular dipole:` 块内读取。
+
+### 变更
+
+- `SKILL.md`：第 8–9 步改为运行 `property_provider.py run --xtb-results`，第 9 步说明重写。
+  `xtb-integrity-rules.md` 与 `candidate_schema.md` 注明哪些规则已由脚本强制执行。
+
+### 删除
+
+- **`molecule-design-stage-src/`**（v0.1.1 的阶段入口）。它早于完整性规则（哨兵值、证据等级、
+  provenance），且与 `scripts/` 平行存在。代码保留在 git 历史中。
+
+---
+
 ## v0.8.0 — 2026-12-05
 
 实验台就绪、纯化风险感知合成门控与聚合物化学硬校验。

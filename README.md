@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.8.0-blue)
+![Status](https://img.shields.io/badge/status-v0.9.0-blue)
 
 **ArtArmAi** is the nickname of this skill; its technical name, used for installation and loading, stays `molecule-design-loop`.
 
@@ -11,7 +11,8 @@ Open agent skill for constraint-driven molecule and polymer design, for Claude C
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [Changelog](CHANGELOG.md) | [Share Package](SHARE_PACKAGE.md)
 
-> **Current release: v0.8.0** (2026-12-05). Bench-ready determinism: new `state_manager.py` (schema `1.3`, SMARTS validation, automatic `loop_calibration`, and calibrated-deference `invalidated_proxies[]`), `synthesis_gate_helper.py` (stock matching, byproduct Δm/z & ΔcLogP purification warnings, `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py` (differential diagnostic peaks & experimental peak matching), BigSMILES + polymerization-route guards in `build_candidates.py`, `ROUND_N_EXTERNAL_EVIDENCE.csv` audit slot, polymer examples, and `--target codex|claude|agents|all` installer support. See [CHANGELOG.md](CHANGELOG.md).
+> **Current release: v0.9.0** (2026-12-08). Steps 8–9 get a script: new `property_provider.py` routes property requests to providers (RDKit, xTB) that stamp their own method and evidence level, refuses xTB results whose charge, spin or bond graph do not match the SMILES, caches by geometry (not by InChIKey) so two conformers never share a number, and writes `ROUND_N_XTB_RESULTS.csv` in the layout Step 9.5 reads. The v0.1.1 stage runner is retired. See [CHANGELOG.md](CHANGELOG.md).
+> Previous: **v0.8.0** (2026-12-05). Bench-ready determinism: new `state_manager.py` (schema `1.3`, SMARTS validation, automatic `loop_calibration`, and calibrated-deference `invalidated_proxies[]`), `synthesis_gate_helper.py` (stock matching, byproduct Δm/z & ΔcLogP purification warnings, `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py` (differential diagnostic peaks & experimental peak matching), BigSMILES + polymerization-route guards in `build_candidates.py`, `ROUND_N_EXTERNAL_EVIDENCE.csv` audit slot, polymer examples, and `--target codex|claude|agents|all` installer support. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.7.0** (2026-11-29). A readable-polymer release: polymer candidates are stored as repeat units plus metadata (topology, ratio, DP, end groups, optional BigSMILES) instead of one long-chain SMILES, and the gallery opens each polymer with a colour-matched topology bead bar, parameter badges and one `[ ]n`-bracketed drawing per repeat unit. `--polymer-3d` adds a trimer/pentamer 3D view with the main chain highlighted. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.6.0** (2026-11-20). A selectable-reviewer release: the skill never reviews its own candidates, and now you choose who does — Gemini, Codex, Antigravity, DeepSeek or a manual hand-off, directly or as a separate agent session through Agent HUD. The choice is made once (`reviewer.json` or `-- reviewer: …`), a reviewer from the executor's own model family is refused, a backup is used only when the failure proves nothing ran, and every attempt is recorded. At Steps 3.5 and 9.5 the executor may answer the reviewer's critique twice in the same session; the reviewer has the last word. Set it up with [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
 > **Human approval stays mandatory before xTB.** **Zotero MCP and at least one reviewer backend must be configured** for the review steps — see [REVIEWER_SETUP.md](REVIEWER_SETUP.md).
@@ -22,12 +23,14 @@ AI agents: read [AGENT_GUIDE.md](AGENT_GUIDE.md) first. It is written for LLM co
 
 ## Project Status
 
-- Current release: `v0.8.0` — bench-ready determinism: `state_manager.py` (schema `1.3` + `invalidated_proxies[]`), `synthesis_gate_helper.py` (byproduct Δm/z & ΔcLogP warnings + `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py`, BigSMILES + polymerization-route guards, external oracle audit slot, polymer examples, and multi-host installer
+- Current release: `v0.9.0` — Steps 8–9 scripted: `property_provider.py` (RDKit / xTB providers, charge-spin-topology checks, geometry-keyed SQLite cache, schema-layout `ROUND_N_XTB_RESULTS.csv`); v0.1.1 stage runner retired
 - Repo focus: modular agent skill for Zotero-grounded, adversarially reviewed molecular design
 - Release notes: [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - Share-package scope: [SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## Release Track
+
+**v0.9.0** (2026-12-08) — Steps 8–9 scripted. xTB was the last calculation the model ran by hand, so a failed job could reach the table as a number, every round recomputed the same fragments, and an optimisation that moved a proton was reported under the original name. `scripts/property_provider.py` turns the step into a request: providers declare what they serve, what they need and their evidence level; the xTB provider derives charge and multiplicity from the SMILES and refuses contradictions, requires a converged optimisation, and fails any result whose bond graph changed; results are cached in SQLite keyed by geometry digest, charge, spin, method, parameters and xTB version (geometry-free descriptors by canonical SMILES), failures are retried rather than served, and every job keeps its raw output. It writes `ROUND_N_XTB_RESULTS.csv` in the layout `build_gemini_inputs.py` reads, with a test that the Step 9.5 packet finds every core column. The logic lives in a `property_providers/` package rather than one script. `molecule-design-stage-src/` is removed.
 
 **v0.8.0** (2026-12-05) — Bench-ready determinism & polymer guards. Closes the remaining manual JSON/CSV bookkeeping gaps in Steps 5, 9.7, and 12 and guards purification handoff: `scripts/state_manager.py` validates `killed_motifs[].smarts`, aggregates `loop_calibration`, and records `invalidated_proxies[]` (`schema_version: "1.3"`, freezing falsified computational proxies after experimental feedback); `scripts/synthesis_gate_helper.py` checks `available_building_blocks` stock matches, computes paper-first Δm/z and ΔcLogP purification risks (flagging `ms_degenerate_isomer`, `coelution_risk`, `late_hydrophobic_adduct`, `shared_chromophore_warning`), ingests optional retrosynthesis JSON, and writes `ROUND_N_BENCH_HANDOFF.md`; `scripts/nmr_verify.py` enforces `diagnostic_vs_byproduct` peaks for flagged isomer/co-elution risks and computes deterministic peak matching; `build_candidates.py` validates `bigsmiles` syntax and polymerization-route vs functional-group conflicts; `build_gemini_inputs.py` adds the `ROUND_N_EXTERNAL_EVIDENCE.csv` slot for Step 9.5 auditing; `install_molecule_design_loop.sh` adds `--target codex|claude|agents|all`; and `examples/` adds a worked RAFT copolymer example.
 
@@ -109,6 +112,7 @@ python3 -m pytest molecule-design-loop/scripts
 
 ## What's New
 
+- **2026-12-08** — v0.9.0: Steps 8–9 scripted — `property_provider.py` (RDKit / xTB providers, charge-spin-topology checks, geometry-keyed cache); v0.1.1 stage runner retired. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-12-05** — v0.8.0: bench-ready determinism — `state_manager.py` (schema `1.3`), `synthesis_gate_helper.py` + `ROUND_N_BENCH_HANDOFF.md`, `nmr_verify.py`, BigSMILES + polymerization-route guards, external evidence audit slot, polymer examples, and `--target codex|claude|agents|all`. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-29** — v0.7.0: readable polymers — repeat units + metadata, topology bead bar, bracketed monomer cards, optional 3D oligomer view. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-20** — v0.6.0: selectable reviewers — choose who reviews and who searches, reach them directly or through Agent HUD, with safe fallback, an independence check and a rebuttal exchange. Setup: [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
@@ -122,7 +126,7 @@ python3 -m pytest molecule-design-loop/scripts
 - **2026-06-06** — v0.2.1: structure image input and NMR prediction/verification. Schema files consolidated. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-05-31** — v0.2.0: complete redesign. Modular reference files, dual literature streams, Gemini adversarial reviewer, novelty gate, result-to-claim audit.
 - **2026-05-19** — v0.1.3: polymer-design scope and share-package notes.
-- **2026-05-12** — v0.1.1: sanitized [`molecule-design-stage-src/`](molecule-design-stage-src/) package.
+- **2026-05-12** — v0.1.1: sanitized `molecule-design-stage-src/` package (removed in v0.9.0).
 - **2026-05-10** — v0.1.0: initial public release.
 
 ## What the skill does
@@ -216,26 +220,13 @@ Fallback when `CODEX_HOME` is unset:
 ~/.codex/skills/molecule-design-loop
 ```
 
-## Reusable Stage Runner
+## Retired: the v0.1.1 stage runner
 
-This repo also includes a sanitized source-only stage runner extracted from a private `molecule-design-stage/` working directory:
-
-- [`molecule-design-stage-src/`](molecule-design-stage-src/)
-- main entrypoint: [`molecule-design-stage-src/run_design.py`](molecule-design-stage-src/run_design.py)
-- Gemini handoff artifact preserved as `ROUND_N_GEMINI_INPUT.md`
-
-Example:
-
-```bash
-python3 molecule-design-stage-src/run_design.py \
-  --config molecule-design-stage-src/inputs/example_run.yaml \
-  --step prepare
-```
+`molecule-design-stage-src/` (a sanitized stage runner published in v0.1.1) was removed in v0.9.0. It predated the integrity rules the loop now enforces — no numeric sentinels, stamped evidence levels, provenance — and ran parallel to `molecule-design-loop/scripts/`, which had replaced it. Its xTB step is superseded by `scripts/property_provider.py`. The code remains in git history.
 
 ## What is included
 
 - `molecule-design-loop/`
-- `molecule-design-stage-src/`
 - `examples/example_design_spec.md`
 - `optional-skills/research-lit/SKILL.md`
 - `install_molecule_design_loop.sh`
@@ -245,6 +236,7 @@ Bundled helpers inside `molecule-design-loop/`:
 - `scripts/rdkit_filter_candidates.py`
 - `scripts/render_candidate_gallery.py`
 - `scripts/provenance.py` — per-round snapshot and verify of the skill files
+- `scripts/property_provider.py` + `scripts/property_providers/` — Steps 8–9: RDKit / xTB providers, charge-spin-topology checks, geometry-keyed result cache
 - `scripts/reviewer_route.py` — pick the reviewer / search backend (direct or through Agent HUD), safe fallback, independence check
 - `references/reviewer-selection-protocol.md` — Step 0: choosing reviewers, Agent HUD calls, the rebuttal exchange
 - `references/run-integrity-protocol.md` — read-only skill, change requests, provenance
@@ -252,7 +244,7 @@ Bundled helpers inside `molecule-design-loop/`:
 - `references/candidate_schema.md` — CSV contracts + generation rules
 - `references/structure-image-input-protocol.md` — Step 0.5
 - `references/nmr-prediction-protocol.md` — Step 9.7
-- 11 additional protocol files in `references/` (see [AGENT_GUIDE.md](AGENT_GUIDE.md))
+- 12 additional protocol files in `references/` (see [AGENT_GUIDE.md](AGENT_GUIDE.md))
 - `templates/design_spec_template.md`
 - `templates/xtb_approval_template.md`
 
@@ -311,7 +303,6 @@ with **[REVIEWER_SETUP.md](REVIEWER_SETUP.md)**; the rules are in
 ├── CONTRIBUTING.md
 ├── CONTRIBUTING_CN.md
 ├── examples/
-├── molecule-design-stage-src/
 ├── molecule-design-loop/
 ├── optional-skills/
 ├── README.md

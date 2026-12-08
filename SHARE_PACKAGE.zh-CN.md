@@ -10,7 +10,6 @@
 - `REVIEWER_SETUP*` —— 在自己电脑上安装和检查审阅后端
 - `optional-skills/research-lit/SKILL.md` —— 可选文献辅助 skill
 - `install_molecule_design_loop.sh` —— 公开安装脚本
-- `molecule-design-stage-src/` —— 脱敏后的可复用阶段入口源码包
 - `README*`、`CHANGELOG*`、`CONTRIBUTING*`、`AGENT_GUIDE.md` 等顶层说明文档
 
 ## 已对照本地源目录核对

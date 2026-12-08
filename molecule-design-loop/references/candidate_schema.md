@@ -258,6 +258,13 @@ This artifact is mandatory. If it is not approved yet, xTB must not start.
 
 ## ROUND_N_XTB_RESULTS.csv
 
+Written by `property_provider.py run --xtb-results`, never by hand
+([property-provider-protocol.md](property-provider-protocol.md)). `xtb_status`
+is `pass`, `warn` (values present but the topology check could not be made, or a
+quantity was missing from the output), `fail` or `not_run`. The script also
+writes `ROUND_N_PROPERTIES.csv`, one row per candidate × property with full
+provenance; this table is the per-candidate view Step 9.5 reads.
+
 Required columns:
 
 - `candidate_id`
