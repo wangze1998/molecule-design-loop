@@ -1,0 +1,9 @@
+candidate_id,smiles,name
+L1,c1ccccc1,benzene
+L2,Cc1ccccc1,toluene
+L3,Clc1ccccc1,chlorobenzene
+L4,Oc1ccccc1,phenol
+L5,Nc1ccccc1,aniline
+L6,O=[N+]([O-])c1ccccc1,nitrobenzene
+L7,OC(=O)c1ccccc1,benzoic acid
+L8,COc1ccccc1,anisole

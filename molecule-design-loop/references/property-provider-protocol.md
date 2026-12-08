@@ -68,8 +68,18 @@ with a failure, because the shared `Answer` type strips it.
 | `rdkit` | mw, clogp, tpsa, hbd, hba, rotatable_bonds, heavy_atoms | no | 计算模型 | — |
 | `xtb` | total_energy, homo, lumo, homo_lumo_gap, dipole, opt_status | yes | 计算模型 | — |
 | `stub` | the xtb set | no | `stub_not_evidence` | `--allow-stub` |
+| `fixture` | whatever its `--fixture` table holds | no | 论文时期结论 | — |
 
 `property_provider.py list` prints the same table from the code.
+
+The `fixture` provider reads reported values from a static CSV
+(`smiles,property,value,unit,source,verified`). Every row needs a `source`
+(DOI or full citation) or the whole table is refused; rows match on canonical
+SMILES; a row marked `verified: no` is served with `未核原文` at the start of its
+detail, so the flag travels with the number. Its tool version is a digest of the
+table, so editing the table invalidates cached values. Use it to set a computed
+proxy against something that is not a computation — never to put a number into
+a design round as if it had been measured here.
 
 The `stub` provider fabricates reproducible numbers from the canonical SMILES so
 the tests can run with no quantum chemistry installed. Its evidence level says

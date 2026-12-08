@@ -1,0 +1,11 @@
+{
+  "name": "logp_reference",
+  "description": "Eight simple aromatics: RDKit Crippen clogP against reported experimental logP from a cited fixture table. The one benchmark that checks a chemical fact: the computed proxy must rank these compounds like the experiment does.",
+  "candidates_csv": "candidates.csv",
+  "fixture": "fixture_logp.csv",
+  "properties": ["clogp", "logp_exp"],
+  "providers": "rdkit,fixture",
+  "checks": [
+    {"kind": "rank_agreement", "x": "clogp", "y": "logp_exp", "min_kendall_tau_b": 0.6}
+  ]
+}

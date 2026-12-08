@@ -1,0 +1,253 @@
+{
+  "benchmark": "electronics_series",
+  "candidate_ids": [
+    "B1",
+    "B2",
+    "B3",
+    "B4"
+  ],
+  "properties": {
+    "clogp": [
+      {
+        "candidate_id": "B1",
+        "value": "1.36",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B2",
+        "value": "1.66",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B3",
+        "value": "1.06",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B4",
+        "value": "1.19",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      }
+    ],
+    "dipole": [
+      {
+        "candidate_id": "B1",
+        "value": "7.76",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B2",
+        "value": "5.64",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B3",
+        "value": "6.77",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B4",
+        "value": "5.53",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      }
+    ],
+    "homo_lumo_gap": [
+      {
+        "candidate_id": "B1",
+        "value": "1.31",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B2",
+        "value": "3.90",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B3",
+        "value": "3.83",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B4",
+        "value": "3.42",
+        "status": "ok",
+        "provider": "stub",
+        "evidence_level": "stub_not_evidence",
+        "unverified_source": false
+      }
+    ],
+    "mw": [
+      {
+        "candidate_id": "B1",
+        "value": "179.22",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B2",
+        "value": "163.22",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B3",
+        "value": "178.17",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B4",
+        "value": "183.18",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      }
+    ],
+    "tpsa": [
+      {
+        "candidate_id": "B1",
+        "value": "38.33",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B2",
+        "value": "29.10",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B3",
+        "value": "52.89",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "B4",
+        "value": "38.33",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      }
+    ]
+  },
+  "filter": [
+    {
+      "candidate_id": "B1",
+      "filter_decision": "pass",
+      "filter_reason": "ok",
+      "molecular_weight": "179.09",
+      "clogp": "1.36",
+      "tpsa": "38.33",
+      "rotatable_bonds": "2",
+      "murcko_scaffold": "c1ccccc1"
+    },
+    {
+      "candidate_id": "B2",
+      "filter_decision": "pass",
+      "filter_reason": "ok",
+      "molecular_weight": "163.10",
+      "clogp": "1.66",
+      "tpsa": "29.10",
+      "rotatable_bonds": "1",
+      "murcko_scaffold": "c1ccccc1"
+    },
+    {
+      "candidate_id": "B3",
+      "filter_decision": "pass",
+      "filter_reason": "ok",
+      "molecular_weight": "178.05",
+      "clogp": "1.06",
+      "tpsa": "52.89",
+      "rotatable_bonds": "1",
+      "murcko_scaffold": "c1ccccc1"
+    },
+    {
+      "candidate_id": "B4",
+      "filter_decision": "pass",
+      "filter_reason": "ok",
+      "molecular_weight": "183.07",
+      "clogp": "1.19",
+      "tpsa": "38.33",
+      "rotatable_bonds": "2",
+      "murcko_scaffold": "c1ccccc1"
+    }
+  ],
+  "ranking": [
+    {
+      "candidate_id": "B1",
+      "practicality_dominance": "non_dominated",
+      "pareto_rank": "2",
+      "shadow_rank_property_only": "2",
+      "excluded_by_practicality": "no"
+    },
+    {
+      "candidate_id": "B2",
+      "practicality_dominance": "control_not_compared",
+      "pareto_rank": "control",
+      "shadow_rank_property_only": "control",
+      "excluded_by_practicality": "control"
+    },
+    {
+      "candidate_id": "B3",
+      "practicality_dominance": "non_dominated",
+      "pareto_rank": "1",
+      "shadow_rank_property_only": "1",
+      "excluded_by_practicality": "no"
+    },
+    {
+      "candidate_id": "B4",
+      "practicality_dominance": "dominated_by:B1",
+      "pareto_rank": "4",
+      "shadow_rank_property_only": "2",
+      "excluded_by_practicality": "dominated_by:B1 (cost=low, time=days, yield=medium, hazard=none)"
+    }
+  ]
+}

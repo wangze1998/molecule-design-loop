@@ -1,0 +1,42 @@
+name: xtb-nightly
+
+# The PR test job runs without xTB: the xTB provider is exercised there against a
+# fake executable, and real-binary tests skip. This job installs a real xtb and
+# runs the whole suite with the optimisation tests switched on, once a day and on
+# demand, so a change in xtb's output format or a broken parser shows up without
+# making every pull request depend on a quantum-chemistry install.
+
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  xtb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          python-version: "3.11"
+          channels: conda-forge
+          auto-activate-base: false
+          activate-environment: test
+
+      - name: Install dependencies
+        shell: bash -el {0}
+        run: conda install -y -q rdkit pyyaml pytest xtb
+
+      - name: Show xtb version
+        shell: bash -el {0}
+        run: xtb --version | grep -i version
+
+      - name: Run tests with real xtb
+        shell: bash -el {0}
+        env:
+          XTB_OPT_TESTS: "1"
+        run: python -m pytest molecule-design-loop/scripts -q -rs
