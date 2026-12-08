@@ -415,6 +415,149 @@ class TestRealXTB(unittest.TestCase):
             self.assertLess(answer.values["total_energy"][0], 0)
 
 
+def state_file(directory: Path, proxy_name: str, status: str = "frozen", proxy_id="px_r1_01"):
+    path = directory / "DESIGN_LOOP_STATE.json"
+    path.write_text(json.dumps({"schema_version": "1.4", "invalidated_proxies": [{
+        "proxy_id": proxy_id, "proxy_name": proxy_name, "invalidated_in_round": 1,
+        "reason": "measured trend ran opposite", "evidence_ref":
+        "ROUND_1_EXPERIMENT_RESULTS.csv:c7", "replacement_hypothesis": "measure it directly",
+        "status": status}]}), encoding="utf-8")
+    return path
+
+
+class TestGateMatching(unittest.TestCase):
+    def gate(self, name, provider="xtb", method="GFN2-xTB/opt-normal", prop="dipole",
+             status="frozen"):
+        from property_providers.state import gate
+        return gate([{"proxy_name": name, "status": status}], provider, method, prop)
+
+    def test_exact_names_match(self):
+        for name in ("dipole", "xtb", "GFN2-xTB/opt-normal", "xtb:dipole", "xtb_dipole"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(self.gate(name))
+
+    def test_a_substring_does_not_match(self):
+        self.assertIsNone(self.gate("gap", prop="homo_lumo_gap"))
+        self.assertIsNone(self.gate("dip"))
+
+    def test_reinstated_never_gates(self):
+        from property_providers.state import load_proxies
+        with tempfile.TemporaryDirectory() as tmp:
+            path = state_file(Path(tmp), "dipole", status="reinstated")
+            self.assertEqual(load_proxies(str(path)), [])
+
+
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestFrozenProxies(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.fake = make_fake_xtb(self.dir)
+        self.cands = self.dir / "c.csv"
+        write_csv(self.cands, [{"candidate_id": "etoh", "smiles": "CCO"}])
+        self.out = self.dir / "p.csv"
+        self.cache = self.dir / "cache.sqlite"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_xtb(self, *extra, expect_ok=True):
+        return run_cli("run", "--candidates", self.cands, "--properties", "dipole,total_energy",
+                       "--provider", "xtb", "--xtb-binary", self.fake, "--cache", self.cache,
+                       "--out", self.out, *extra, env={"FAKE_XTB_MODE": "ok"},
+                       expect_ok=expect_ok)
+
+    def test_run_stops_on_a_frozen_source(self):
+        state = state_file(self.dir, "dipole")
+        proc = self.run_xtb("--state", state, expect_ok=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("froze", proc.stdout + proc.stderr)
+
+    def test_a_value_cached_before_the_freeze_is_not_served_after_it(self):
+        self.run_xtb()  # round 1: dipole computed and cached
+        self.assertEqual({r["cache"] for r in read_csv(self.out)}, {"miss"})
+        state = state_file(self.dir, "dipole")  # round 3: an experiment froze it
+        self.run_xtb("--state", state, "--ignore-frozen")
+        rows = {r["property"]: r for r in read_csv(self.out)}
+        self.assertEqual(rows["dipole"]["cache"], "refused_frozen")
+        self.assertEqual(rows["dipole"]["value"], "")
+        self.assertEqual(rows["dipole"]["gate"], "frozen:px_r1_01")
+        self.assertEqual(rows["total_energy"]["cache"], "hit")  # unrelated property unaffected
+
+    def test_a_demoted_source_computes_but_is_labelled(self):
+        state = state_file(self.dir, "xtb:dipole", status="demoted")
+        wide = self.dir / "w.csv"
+        self.run_xtb("--state", state, "--xtb-results", wide)
+        rows = {r["property"]: r for r in read_csv(self.out)}
+        self.assertEqual(rows["dipole"]["status"], "ok")
+        self.assertEqual(rows["dipole"]["gate"], "demoted:px_r1_01")
+        self.assertIn("cannot raise a score", read_csv(wide)[0]["notes"])
+
+
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestPreflight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.fake = make_fake_xtb(self.dir)
+        self.cands = self.dir / "c.csv"
+        self.out = self.dir / "ROUND_1_PREFLIGHT.md"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def preflight(self, rows, props="dipole", *extra, expect_ok=True):
+        write_csv(self.cands, rows)
+        return run_cli("preflight", "--candidates", self.cands, "--properties", props,
+                       "--provider", "rdkit,xtb", "--xtb-binary", self.fake, "--out", self.out,
+                       *extra, expect_ok=expect_ok)
+
+    def test_clean_round_has_no_blockers(self):
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}])
+        text = self.out.read_text("utf-8")
+        self.assertIn("## Blockers\n\nNone.", text)
+        self.assertIn("xtb-9.9.9+fake123", text)
+
+    def test_unserved_property_is_a_blocker(self):
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], props="dipole,melting_point")
+        self.assertIn("**No provider** serves melting_point", self.out.read_text("utf-8"))
+
+    def test_a_charge_contradiction_is_caught_before_approval(self):
+        self.preflight([{"candidate_id": "ion", "smiles": "CC(=O)[O-]", "charge": "0"},
+                        {"candidate_id": "ok", "smiles": "CC(=O)[O-]"}])
+        text = self.out.read_text("utf-8")
+        self.assertIn("| ion | xtb | charge column says 0 but the SMILES has formal charge -1 |", text)
+        self.assertNotIn("| ok |", text)
+
+    def test_an_unparseable_structure_is_listed(self):
+        self.preflight([{"candidate_id": "bad", "smiles": "C1CC"}])
+        self.assertIn("| bad | structure | unparseable SMILES |", self.out.read_text("utf-8"))
+
+    def test_frozen_is_a_blocker_and_demoted_is_a_note_with_its_evidence(self):
+        state = state_file(self.dir, "dipole")
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], "dipole", "--state", state)
+        text = self.out.read_text("utf-8")
+        self.assertIn("**Frozen source**", text)
+        self.assertIn("ROUND_1_EXPERIMENT_RESULTS.csv:c7", text)
+        self.assertIn("measure it directly", text)
+        state = state_file(self.dir, "dipole", status="demoted")
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], "dipole", "--state", state)
+        text = self.out.read_text("utf-8")
+        self.assertIn("## Notes", text)
+        self.assertIn("Demoted source", text)
+
+    def test_missing_xtb_is_a_blocker(self):
+        write_csv(self.cands, [{"candidate_id": "a", "smiles": "CCO"}])
+        run_cli("preflight", "--candidates", self.cands, "--properties", "dipole",
+                "--provider", "xtb", "--xtb-binary", self.dir / "absent", "--out", self.out)
+        self.assertIn("xtb is not available", self.out.read_text("utf-8"))
+
+    def test_strict_exits_two_on_a_blocker(self):
+        proc = self.preflight([{"candidate_id": "bad", "smiles": "C1CC"}], "dipole", "--strict",
+                              expect_ok=False)
+        self.assertEqual(proc.returncode, 2)
+
+
 class TestIdentity(unittest.TestCase):
     @unittest.skipUnless(HAVE_RDKIT, "RDKit required")
     def test_canonical_smiles_keeps_stereo_and_charge(self):

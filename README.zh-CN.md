@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.9.0-blue)
+![Status](https://img.shields.io/badge/status-v0.10.0-blue)
 
 **ArtArmAi** 是这个 skill 的昵称；安装和加载时使用的技术名称仍是 `molecule-design-loop`。
 
@@ -11,7 +11,8 @@
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [更新日志](CHANGELOG.zh-CN.md) | [分享包说明](SHARE_PACKAGE.zh-CN.md)
 
-> **当前版本：v0.9.0**（2026-12-08）。第 8–9 步有了脚本：新增 `property_provider.py`，把性质请求交给提供者（RDKit、xTB）回答，方法与证据等级由提供者自己打戳；电荷、自旋或成键图与 SMILES 对不上的 xTB 结果一律判失败；缓存按几何（而非 InChIKey）建键，两个构象绝不共用一个数；按第 9.5 步读取的格式写出 `ROUND_N_XTB_RESULTS.csv`。v0.1.1 的阶段入口退役。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> **当前版本：v0.10.0**（2026-12-09）。问题在审批前暴露，被证伪的代理保持证伪：`property_provider.py preflight`（新的第 7.5 步）列出没有提供者的性质、提供者会拒收的候选（结构错误、电荷与 SMILES 矛盾、不可能的自旋）以及被实验冻结的来源；`run --state` 在每次请求时、在查缓存之前拒收冻结来源，冻结之前缓存的值也绕不过去。`DESIGN_LOOP_STATE.json` schema 升到 `1.4`，新增 `property_runs[]`（谁回答的、复用了多少）；1.3 文件照常读取。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> 上一版：**v0.9.0**（2026-12-08）。第 8–9 步有了脚本：新增 `property_provider.py`，把性质请求交给提供者（RDKit、xTB）回答，方法与证据等级由提供者自己打戳；电荷、自旋或成键图与 SMILES 对不上的 xTB 结果一律判失败；缓存按几何（而非 InChIKey）建键，两个构象绝不共用一个数；按第 9.5 步读取的格式写出 `ROUND_N_XTB_RESULTS.csv`。v0.1.1 的阶段入口退役。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.8.0**（2026-12-05）。实验台就绪与确定性补齐：新增 `state_manager.py`（schema `1.3`、SMARTS 校验、自动统计 `loop_calibration` 与校准弃权 `invalidated_proxies[]`）、`synthesis_gate_helper.py`（库存砌块核对、伴生副产物 Δm/z 与 ΔcLogP 纯化预警、`ROUND_N_BENCH_HANDOFF.md`）、`nmr_verify.py`（差分诊断峰与实测峰匹配）、`build_candidates.py` 的 BigSMILES 语法与聚合路线冲突校验、`ROUND_N_EXTERNAL_EVIDENCE.csv` 外部证据审计槽、聚合物开箱示例，以及 `--target codex|claude|agents|all` 多宿主安装。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.7.0**（2026-11-29）。这是一次「聚合物看得懂」发布：聚合物候选改为「重复单元 + 元数据」（拓扑、比例、聚合度、端基，可选 BigSMILES）记录，不再用一整条长链 SMILES；画廊里每个聚合物先给出与单体颜色对应的拓扑珠子条、参数徽章，以及每个重复单元一张带 `[ ]n` 括号的结构图。`--polymer-3d` 另加三聚体/五聚体 3D 视图，主链高亮。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.6.0**（2026-11-20）。这是一次「审阅者可选」发布：skill 从不审自己的候选物，现在由你决定谁来审——Gemini、Codex、Antigravity、DeepSeek 或手动转交，可以直连，也可以通过 Agent HUD 开一个独立的 agent 会话。选择只做一次（`reviewer.json` 或 `-- reviewer: …`）；与执行者同一模型家族的审阅者会被拒绝；只有在失败能证明请求没跑过时才换后备；每一次尝试都有记录。第 3.5、9.5 步执行者可以在同一会话里回应审阅者两次，以审阅者最后的回答为准。配置方法见 [REVIEWER_SETUP.zh-CN.md](REVIEWER_SETUP.zh-CN.md)。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
@@ -24,12 +25,14 @@
 
 ## 当前状态
 
-- 当前发布：`v0.9.0` — 第 8–9 步脚本化：`property_provider.py`（RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的 SQLite 缓存、按 schema 格式输出 `ROUND_N_XTB_RESULTS.csv`）；v0.1.1 阶段入口退役
+- 当前发布：`v0.10.0` — 第 7.5 步预检、在缓存之前拒收冻结代理、schema `1.4` 的 `property_runs[]`（1.3 照常读取）；建立在 v0.9.0 脚本化的第 8–9 步之上
 - 仓库定位：Claude Code 与 Codex 通用的模块化 skill，Zotero 驱动、对抗性审查的分子设计
 - 更新记录：[CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - 分享包范围说明：[SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## 版本轨迹
+
+**v0.10.0**（2026-12-09）— 预检与校准弃权真正落地。v0.9.0 把计算变成请求；本版在审批前检查这个请求，并把被证伪的代理挡在外面。`property_provider.py preflight`（第 7.5 步，在第 7 步提问之前）列出每个性质的路由，以及阻断项：没有提供者能给的性质（即无证据目标）、提供者会拒收的候选（无法解析、缺列、`charge` 与 SMILES 矛盾、电子数不允许的多重度）、xTB 不可用，以及在 `invalidated_proxies[]` 中被冻结的来源（附冻结它的实验）。`run --state` 每次请求都对照当前状态、在查缓存之前拒收冻结来源（第 1 轮缓存的值活不过第 3 轮的冻结）；`demoted` 来源照算但打标记、不能抬高分数。代理名精确匹配，绝不按子串。`state_manager.py` 升到 schema `1.4`，新增 `property_runs[]`，可直接读入 `run --runs-json`；1.3 文件可读、下次写入时升级；拒绝记录 stub 运行。另加回归测试锁定整列分数为 unknown 时第 11 步的行为。
 
 **v0.9.0**（2026-12-08）— 第 8–9 步脚本化。xTB 是最后一个由模型手工跑的计算：失败的任务可能以数字进表，每轮重算同样的片段，优化中挪走一个质子的结构仍以原候选的名义上报。`scripts/property_provider.py` 把这一步变成请求：提供者声明能给什么、需要什么、证据等级；xTB 提供者从 SMILES 推出电荷与多重度、拒绝矛盾的输入，要求优化收敛，成键图变化的结果一律判失败；结果存入 SQLite，3D 结果按几何摘要 + 电荷 + 自旋 + 方法 + 参数 + xTB 版本建键（2D 描述符按规范 SMILES），失败结果默认重试而不复用，每个任务保留原始输出。按 `build_gemini_inputs.py` 读取的格式写出 `ROUND_N_XTB_RESULTS.csv`，并有测试确认第 9.5 步的审计包读得到全部核心列。逻辑放在 `property_providers/` 子包里，而不是一个大脚本。删除 `molecule-design-stage-src/`。
 
@@ -81,6 +84,7 @@
 
 ## 最近更新
 
+- **2026-12-09** — v0.10.0：第 7.5 步预检、在缓存之前拒收冻结代理、schema `1.4` 的 `property_runs[]`。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-12-08** — v0.9.0：第 8–9 步脚本化——`property_provider.py`（RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的缓存）；v0.1.1 阶段入口退役。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-12-05** — v0.8.0：实验台就绪与确定性闭环——`state_manager.py`（schema `1.3`）、`synthesis_gate_helper.py` + `ROUND_N_BENCH_HANDOFF.md`、`nmr_verify.py`、BigSMILES 与聚合路线冲突校验、外部证据审计槽、聚合物示例及多宿主安装。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-11-29** — v0.7.0：聚合物看得懂——重复单元 + 元数据、拓扑珠子条、带括号的单体卡片、可选 3D 寡聚体视图。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
@@ -202,11 +206,11 @@ $CODEX_HOME/skills/molecule-design-loop
 - `scripts/rdkit_filter_candidates.py`
 - `scripts/render_candidate_gallery.py` — 候选画廊；聚合物行有拓扑珠子条、参数徽章和带括号的单体卡片，`--polymer-3d` 加 3D 寡聚体
 - `scripts/provenance.py` — 每轮对 skill 文件做快照与校验
-- `scripts/property_provider.py` + `scripts/property_providers/` — 第 8–9 步：RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的结果缓存
+- `scripts/property_provider.py` + `scripts/property_providers/` — 第 7.5–9 步：预检、拒收冻结代理、RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的结果缓存
 - `scripts/reviewer_route.py` — 选择审阅与检索后端（直连或经 Agent HUD），安全后备与独立性检查
 - `scripts/synthesis_gate_helper.py` — 校验步骤 5 枚举、核对在库砌块、计算副产物 Δm/z 与 ΔcLogP 风险并生成 `ROUND_N_BENCH_HANDOFF.md`
 - `scripts/nmr_verify.py` — 校验步骤 9.7 诊断峰并与实测 NMR 峰列表做确定性匹配
-- `scripts/state_manager.py` — 初始化/校验 `DESIGN_LOOP_STATE.json`（1.3）、校验 SMARTS、记录 `invalidated_proxies[]` 与 `loop_calibration`
+- `scripts/state_manager.py` — 初始化/校验 `DESIGN_LOOP_STATE.json`（1.4）、校验 SMARTS、记录 `invalidated_proxies[]`、`property_runs[]` 与 `loop_calibration`
 - `references/reviewer-selection-protocol.md` — 第 0 步：选审阅者、Agent HUD 调用、反驳对话
 - `references/run-integrity-protocol.md` — 只读 skill、变更请求、来源记录
 - `templates/change_request_template.md` — 运行中代替直接改规则而写的请求

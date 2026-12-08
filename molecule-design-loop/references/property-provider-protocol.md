@@ -1,4 +1,4 @@
-# Property Provider Protocol (Steps 8–9)
+# Property Provider Protocol (Steps 7.5, 8–9)
 
 How a candidate property is requested, who answers, what an answer may claim,
 and when a stored answer may be served again.
@@ -11,6 +11,8 @@ and when a stored answer may be served again.
 - [Evidence levels are stamped, not written](#evidence-levels-are-stamped-not-written)
 - [What xTB must pass before a value counts](#what-xtb-must-pass-before-a-value-counts)
 - [The result cache](#the-result-cache)
+- [Frozen and demoted sources](#frozen-and-demoted-sources)
+- [Preflight (Step 7.5)](#preflight-step-75)
 - [Running a batch](#running-a-batch)
 - [Adding a provider](#adding-a-provider)
 - [What this protocol does not do](#what-this-protocol-does-not-do)
@@ -141,6 +143,58 @@ transient, and a cached failure would lock that candidate out of later rounds.
 
 A hit is visible: the row says `cache=hit` and keeps the tool version and skill
 version of the run that produced the value. Report reuse as reuse.
+
+## Frozen and demoted sources
+
+`invalidated_proxies[]` in `DESIGN_LOOP_STATE.json` lists computational proxies
+an experiment falsified. Pass `--state` to `run` and `preflight`:
+
+- **`frozen`** — the property is refused. `run` stops and names the proxy;
+  with `--ignore-frozen` it continues and writes those rows as `not_run`,
+  `cache=refused_frozen`, `gate=frozen:<proxy_id>`, so the refusal is visible.
+- **`demoted`** — the value is computed but carries `gate=demoted:<proxy_id>`,
+  and the xTB table's `notes` say it cannot raise a score (Step 11).
+- **`reinstated`** — no restriction. Reinstating is a state edit with its own
+  evidence, never a flag.
+
+A proxy matches by exact name only: the property (`dipole`), the provider
+(`xtb`), the method (`GFN2-xTB/opt-normal`), or a provider-qualified property
+(`xtb:dipole`, `xtb_dipole`). Never by substring — a frozen `gap` must not
+silently block `homo_lumo_gap`.
+
+**The freeze is checked on every request, against the current state, before the
+cache.** A value cached in round 1 is still in the cache when round 3 freezes its
+proxy; if the verdict were stored with the value, the hit would carry round 1's
+answer past round 3's experiment.
+
+## Preflight (Step 7.5)
+
+Run before the Step 7 approval, so the problems reach the user while the
+structures are still on the table rather than after the jobs have run:
+
+```
+property_provider.py preflight \
+  --candidates molecule-design-stage/ROUND_1_FILTERED.csv \
+  --properties total_energy,homo_lumo_gap,dipole \
+  --provider xtb \
+  --state molecule-design-stage/DESIGN_LOOP_STATE.json \
+  --out molecule-design-stage/ROUND_1_PREFLIGHT.md
+```
+
+`ROUND_N_PREFLIGHT.md` has a routing table (property → provider, method, tool
+version, evidence level, gate) and lists:
+
+- **blockers** — a property no provider serves (an un-evidenced objective:
+  declare it in `DESIGN_REPORT.md`, or drop it); a frozen source, with the
+  experiment that froze it and the replacement hypothesis; xTB not available;
+  and every candidate a provider would refuse — an unparseable structure, a
+  missing required column, a `charge` column that contradicts the SMILES, a
+  multiplicity the electron count does not allow, a geometry that cannot be
+  embedded;
+- **notes** — demoted sources.
+
+Preflight runs no calculation. `--strict` exits 2 when there is a blocker.
+Put the blockers into the Step 7 question.
 
 ## Running a batch
 
