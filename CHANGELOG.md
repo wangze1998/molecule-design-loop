@@ -4,6 +4,67 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.9.0 — 2026-12-08
+
+Steps 8–9 scripted. xTB was the last calculation the model ran by hand: a failed
+job could reach `ROUND_N_XTB_RESULTS.csv` as a number, the same fragments were
+recomputed every round, and nothing checked that an optimised geometry was still
+the molecule it was named after. This release turns the step into a request
+answered by providers, and checks the answer before it counts.
+
+### Added
+
+- **`scripts/property_provider.py`** (`list`, `run`, `cache`) with the
+  **`scripts/property_providers/`** package (`base`, `cache`, `rdkit_provider`,
+  `xtb_provider`, `stub_provider`). Each provider declares the properties it
+  serves, the input columns it needs, whether its answers depend on a geometry,
+  and its evidence level, which it stamps on every value.
+- **xTB fidelity checks.** Charge is the formal charge of the SMILES and a
+  contradicting `charge` column is a failure; multiplicity follows the radical
+  count and must match the electron count's parity; an optimisation must report
+  convergence; and the bond graph perceived from the optimised geometry must
+  equal the SMILES graph, so a proton transfer or a broken bond is `fail` with
+  the bonds lost and gained, never a result. Where perception already disagrees
+  on the input geometry the row is `warn` and is not cached.
+- **Result cache** (SQLite, WAL, busy timeout). Geometry-dependent values are
+  keyed by a digest of the coordinates (10⁻⁴ Å) plus charge, multiplicity,
+  method, parameters (including the whole conformer protocol and seed) and the
+  xTB version; geometry-free values by canonical isomeric SMILES and the RDKit
+  version. Two conformers of one molecule never share an entry. Failures are
+  stored but retried by default (`--reuse-failed` to serve them).
+- **Batch behaviour.** One job directory per molecule keeps `input.xyz`,
+  `xtbopt.xyz` and `xtb.out` (`raw_output_dir`); a per-molecule `--timeout`;
+  results are cached as each job ends, so a re-run resumes.
+- **Outputs.** `ROUND_N_PROPERTIES.csv` (one row per value with full provenance)
+  and `ROUND_N_XTB_RESULTS.csv` in the layout `candidate_schema.md` requires,
+  with `xtb_status` pass / warn / fail / not_run and polymer columns carried
+  through. A test runs `build_gemini_inputs.py`'s own reader on it and asserts
+  the Step 9.5 packet finds every core column.
+- **`references/property-provider-protocol.md`.**
+- Tests: `test_property_provider.py` (fake `xtb` executable for convergence,
+  non-convergence, a broken bond, a crash and a timeout; real-xtb single point
+  when one is on PATH). The contract test now also checks package modules.
+
+### Fixed (before release, recorded because the trap is general)
+
+- The dipole was first parsed from the last `full:` line of the xTB output,
+  which belongs to the quadrupole block: benzene came out at −2.8 D. It is now
+  read only inside the `molecular dipole:` block.
+
+### Changed
+
+- `SKILL.md`: Step 8–9 runs `property_provider.py run --xtb-results`; Step 9
+  note rewritten. `xtb-integrity-rules.md` and `candidate_schema.md` say which
+  rules the script now enforces.
+
+### Removed
+
+- **`molecule-design-stage-src/`**, the v0.1.1 stage runner. It predated the
+  integrity rules (sentinels, evidence levels, provenance) and ran parallel to
+  `scripts/`. History keeps it.
+
+---
+
 ## v0.8.0 — 2026-12-05
 
 Bench-ready determinism, purification-aware synthesis gating, and polymer chemistry guards.

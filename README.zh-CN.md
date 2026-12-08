@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.8.0-blue)
+![Status](https://img.shields.io/badge/status-v0.9.0-blue)
 
 **ArtArmAi** 是这个 skill 的昵称；安装和加载时使用的技术名称仍是 `molecule-design-loop`。
 
@@ -11,7 +11,8 @@
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [更新日志](CHANGELOG.zh-CN.md) | [分享包说明](SHARE_PACKAGE.zh-CN.md)
 
-> **当前版本：v0.8.0**（2026-12-05）。实验台就绪与确定性补齐：新增 `state_manager.py`（schema `1.3`、SMARTS 校验、自动统计 `loop_calibration` 与校准弃权 `invalidated_proxies[]`）、`synthesis_gate_helper.py`（库存砌块核对、伴生副产物 Δm/z 与 ΔcLogP 纯化预警、`ROUND_N_BENCH_HANDOFF.md`）、`nmr_verify.py`（差分诊断峰与实测峰匹配）、`build_candidates.py` 的 BigSMILES 语法与聚合路线冲突校验、`ROUND_N_EXTERNAL_EVIDENCE.csv` 外部证据审计槽、聚合物开箱示例，以及 `--target codex|claude|agents|all` 多宿主安装。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> **当前版本：v0.9.0**（2026-12-08）。第 8–9 步有了脚本：新增 `property_provider.py`，把性质请求交给提供者（RDKit、xTB）回答，方法与证据等级由提供者自己打戳；电荷、自旋或成键图与 SMILES 对不上的 xTB 结果一律判失败；缓存按几何（而非 InChIKey）建键，两个构象绝不共用一个数；按第 9.5 步读取的格式写出 `ROUND_N_XTB_RESULTS.csv`。v0.1.1 的阶段入口退役。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
+> 上一版：**v0.8.0**（2026-12-05）。实验台就绪与确定性补齐：新增 `state_manager.py`（schema `1.3`、SMARTS 校验、自动统计 `loop_calibration` 与校准弃权 `invalidated_proxies[]`）、`synthesis_gate_helper.py`（库存砌块核对、伴生副产物 Δm/z 与 ΔcLogP 纯化预警、`ROUND_N_BENCH_HANDOFF.md`）、`nmr_verify.py`（差分诊断峰与实测峰匹配）、`build_candidates.py` 的 BigSMILES 语法与聚合路线冲突校验、`ROUND_N_EXTERNAL_EVIDENCE.csv` 外部证据审计槽、聚合物开箱示例，以及 `--target codex|claude|agents|all` 多宿主安装。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.7.0**（2026-11-29）。这是一次「聚合物看得懂」发布：聚合物候选改为「重复单元 + 元数据」（拓扑、比例、聚合度、端基，可选 BigSMILES）记录，不再用一整条长链 SMILES；画廊里每个聚合物先给出与单体颜色对应的拓扑珠子条、参数徽章，以及每个重复单元一张带 `[ ]n` 括号的结构图。`--polymer-3d` 另加三聚体/五聚体 3D 视图，主链高亮。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.6.0**（2026-11-20）。这是一次「审阅者可选」发布：skill 从不审自己的候选物，现在由你决定谁来审——Gemini、Codex、Antigravity、DeepSeek 或手动转交，可以直连，也可以通过 Agent HUD 开一个独立的 agent 会话。选择只做一次（`reviewer.json` 或 `-- reviewer: …`）；与执行者同一模型家族的审阅者会被拒绝；只有在失败能证明请求没跑过时才换后备；每一次尝试都有记录。第 3.5、9.5 步执行者可以在同一会话里回应审阅者两次，以审阅者最后的回答为准。配置方法见 [REVIEWER_SETUP.zh-CN.md](REVIEWER_SETUP.zh-CN.md)。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 > 上一版：**v0.5.0**（2026-11-12）。运行完整性发布：运行期间 skill 只读，觉得规则不对就写变更请求交给用户决定，`scripts/provenance.py` 每轮对 skill 文件、设计规范和运行环境做快照与校验。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
@@ -23,12 +24,14 @@
 
 ## 当前状态
 
-- 当前发布：`v0.8.0` — 实验台就绪与确定性闭环：`state_manager.py`（schema `1.3` 与 `invalidated_proxies[]`）、`synthesis_gate_helper.py`（副产物 Δm/z 与 ΔcLogP 预警 + `ROUND_N_BENCH_HANDOFF.md`）、`nmr_verify.py`、BigSMILES 与聚合路线校验、外部证据审计槽、聚合物示例及多宿主安装器
+- 当前发布：`v0.9.0` — 第 8–9 步脚本化：`property_provider.py`（RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的 SQLite 缓存、按 schema 格式输出 `ROUND_N_XTB_RESULTS.csv`）；v0.1.1 阶段入口退役
 - 仓库定位：Claude Code 与 Codex 通用的模块化 skill，Zotero 驱动、对抗性审查的分子设计
 - 更新记录：[CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - 分享包范围说明：[SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## 版本轨迹
+
+**v0.9.0**（2026-12-08）— 第 8–9 步脚本化。xTB 是最后一个由模型手工跑的计算：失败的任务可能以数字进表，每轮重算同样的片段，优化中挪走一个质子的结构仍以原候选的名义上报。`scripts/property_provider.py` 把这一步变成请求：提供者声明能给什么、需要什么、证据等级；xTB 提供者从 SMILES 推出电荷与多重度、拒绝矛盾的输入，要求优化收敛，成键图变化的结果一律判失败；结果存入 SQLite，3D 结果按几何摘要 + 电荷 + 自旋 + 方法 + 参数 + xTB 版本建键（2D 描述符按规范 SMILES），失败结果默认重试而不复用，每个任务保留原始输出。按 `build_gemini_inputs.py` 读取的格式写出 `ROUND_N_XTB_RESULTS.csv`，并有测试确认第 9.5 步的审计包读得到全部核心列。逻辑放在 `property_providers/` 子包里，而不是一个大脚本。删除 `molecule-design-stage-src/`。
 
 **v0.8.0**（2026-12-05）— 实验台就绪与确定性补齐。把第 5、9.7、12 步剩余的手工 JSON/CSV 环节全部收口到脚本与实验交接包：`scripts/state_manager.py` 负责校验 `killed_motifs[].smarts`、自动计算 `loop_calibration`，并引入 `invalidated_proxies[]`（`schema_version: "1.3"`）在实验证伪后冻结失效计算代理；`scripts/synthesis_gate_helper.py` 核对 `available_building_blocks` 库存匹配、正推伴生杂质 Δm/z 与 ΔcLogP 纯化风险（自动标出 `ms_degenerate_isomer`、`coelution_risk`、`late_hydrophobic_adduct`、`shared_chromophore_warning`）、导入可选逆合成 JSON 并生成 `ROUND_N_BENCH_HANDOFF.md`；`scripts/nmr_verify.py` 强制高风险候选附带 `diagnostic_vs_byproduct` 差分诊断峰并确定性匹配实测峰；`build_candidates.py` 校对 `bigsmiles` 语法与聚合路线官能团冲突；`build_gemini_inputs.py` 新增 `ROUND_N_EXTERNAL_EVIDENCE.csv` 审计槽；`install_molecule_design_loop.sh` 支持 `--target codex|claude|agents|all`；`examples/` 新增一套 RAFT 共聚物示例。
 
@@ -78,6 +81,7 @@
 
 ## 最近更新
 
+- **2026-12-08** — v0.9.0：第 8–9 步脚本化——`property_provider.py`（RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的缓存）；v0.1.1 阶段入口退役。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-12-05** — v0.8.0：实验台就绪与确定性闭环——`state_manager.py`（schema `1.3`）、`synthesis_gate_helper.py` + `ROUND_N_BENCH_HANDOFF.md`、`nmr_verify.py`、BigSMILES 与聚合路线冲突校验、外部证据审计槽、聚合物示例及多宿主安装。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-11-29** — v0.7.0：聚合物看得懂——重复单元 + 元数据、拓扑珠子条、带括号的单体卡片、可选 3D 寡聚体视图。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-11-20** — v0.6.0：审阅者可选——自己选谁来审、谁来查文献，可直连或经 Agent HUD，带安全后备、独立性检查和反驳对话。配置见 [REVIEWER_SETUP.zh-CN.md](REVIEWER_SETUP.zh-CN.md)。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
@@ -88,7 +92,7 @@
 - **2026-06-06** — v0.2.1：结构图像输入和 NMR 预测/验证。Schema 文件整合。见 [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)。
 - **2026-05-31** — v0.2.0：完整重构。模块化 reference 文件，双流文献，Gemini 对抗审查，新颖性门控，结果→结论审计。
 - **2026-05-19** — v0.1.3：聚合物设计范围和分享包说明。
-- **2026-05-12** — v0.1.1：脱敏后 [`molecule-design-stage-src/`](molecule-design-stage-src/) 源码包。
+- **2026-05-12** — v0.1.1：脱敏后 `molecule-design-stage-src/` 源码包（v0.9.0 已删除）。
 - **2026-05-10** — v0.1.0：首次公开发布。
 
 ## 这个 skill 会做什么
@@ -182,26 +186,13 @@ $CODEX_HOME/skills/molecule-design-loop
 ~/.codex/skills/molecule-design-loop
 ```
 
-## 可复用阶段入口
+## 已退役：v0.1.1 的阶段入口
 
-仓库里还有一份来自私有 `molecule-design-stage/` 工作目录的脱敏源码包：
-
-- [`molecule-design-stage-src/`](molecule-design-stage-src/)
-- 主入口：[`molecule-design-stage-src/run_design.py`](molecule-design-stage-src/run_design.py)
-- Gemini 交接产物保留为 `ROUND_N_GEMINI_INPUT.md`
-
-示例：
-
-```bash
-python3 molecule-design-stage-src/run_design.py \
-  --config molecule-design-stage-src/inputs/example_run.yaml \
-  --step prepare
-```
+`molecule-design-stage-src/`（v0.1.1 发布的脱敏阶段入口）已在 v0.9.0 删除。它早于本循环现在强制执行的完整性规则（不写数值哨兵、证据等级由程序打戳、provenance），且与已取代它的 `molecule-design-loop/scripts/` 平行存在。其中的 xTB 步骤由 `scripts/property_provider.py` 取代。代码仍保留在 git 历史中。
 
 ## 仓库包含什么
 
 - `molecule-design-loop/`
-- `molecule-design-stage-src/`
 - `examples/example_design_spec.md`
 - `optional-skills/research-lit/SKILL.md`
 - `install_molecule_design_loop.sh`
@@ -211,6 +202,7 @@ python3 molecule-design-stage-src/run_design.py \
 - `scripts/rdkit_filter_candidates.py`
 - `scripts/render_candidate_gallery.py` — 候选画廊；聚合物行有拓扑珠子条、参数徽章和带括号的单体卡片，`--polymer-3d` 加 3D 寡聚体
 - `scripts/provenance.py` — 每轮对 skill 文件做快照与校验
+- `scripts/property_provider.py` + `scripts/property_providers/` — 第 8–9 步：RDKit / xTB 提供者、电荷-自旋-拓扑校验、按几何建键的结果缓存
 - `scripts/reviewer_route.py` — 选择审阅与检索后端（直连或经 Agent HUD），安全后备与独立性检查
 - `scripts/synthesis_gate_helper.py` — 校验步骤 5 枚举、核对在库砌块、计算副产物 Δm/z 与 ΔcLogP 风险并生成 `ROUND_N_BENCH_HANDOFF.md`
 - `scripts/nmr_verify.py` — 校验步骤 9.7 诊断峰并与实测 NMR 峰列表做确定性匹配
@@ -221,7 +213,7 @@ python3 molecule-design-stage-src/run_design.py \
 - `references/candidate_schema.md` — CSV 契约 + 生成规则
 - `references/structure-image-input-protocol.md` — 步骤 0.5
 - `references/nmr-prediction-protocol.md` — 步骤 9.7
-- `references/` 下另有 11 个协议文件（见 [AGENT_GUIDE.md](AGENT_GUIDE.md)）
+- `references/` 下另有 12 个协议文件（见 [AGENT_GUIDE.md](AGENT_GUIDE.md)）
 - `templates/design_spec_template.md`
 - `templates/xtb_approval_template.md`
 
@@ -278,7 +270,6 @@ python3 molecule-design-stage-src/run_design.py \
 ├── CONTRIBUTING.md
 ├── CONTRIBUTING_CN.md
 ├── examples/
-├── molecule-design-stage-src/
 ├── molecule-design-loop/
 ├── optional-skills/
 ├── README.md

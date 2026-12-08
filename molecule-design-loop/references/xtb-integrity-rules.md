@@ -2,6 +2,14 @@
 
 ## xTB Integrity Rules
 
+Since v0.9.0, `scripts/property_provider.py` enforces the mechanical rules
+below: it records the command, version, charge, multiplicity and geometry
+source; writes failures as `fail` / `not_run` / `unknown` with an empty value;
+parses numbers as numbers; marks every row `single_conformer`; and refuses a
+result whose bond graph changed during optimisation
+([property-provider-protocol.md](property-provider-protocol.md)). The rules stay
+here because they also bind any calculation run outside the script.
+
 - Record exact command, version, charge, multiplicity, and input geometry source for every run.
 - For polymer/material candidates, record the polymer-map preflight status before every xTB run.
 - Never compare energies across different stoichiometries as if they were direct stability rankings.

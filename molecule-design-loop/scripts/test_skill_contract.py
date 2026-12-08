@@ -145,14 +145,41 @@ class TestReferences(unittest.TestCase):
 
 class TestScripts(unittest.TestCase):
     def script_paths(self):
-        """Every script but this one, which holds the forbidden names as literals."""
+        """Every script but this one, which holds the forbidden names as literals,
+        plus the modules of any package under scripts/ (property_providers/)."""
         root = os.path.join(SKILL_DIR, "scripts")
         this_file = os.path.basename(__file__)
-        return [
+        paths = [
             os.path.join(root, n)
             for n in sorted(os.listdir(root))
             if n.endswith(".py") and n != this_file
         ]
+        for n in sorted(os.listdir(root)):
+            package = os.path.join(root, n)
+            if os.path.isfile(os.path.join(package, "__init__.py")):
+                paths += [
+                    os.path.join(package, m)
+                    for m in sorted(os.listdir(package))
+                    if m.endswith(".py")
+                ]
+        return paths
+
+    def test_every_package_under_scripts_is_imported_by_a_named_script(self):
+        """A package is only reachable through an entry script SKILL.md names."""
+        root = os.path.join(SKILL_DIR, "scripts")
+        skill = read(SKILL_MD)
+        for n in sorted(os.listdir(root)):
+            if not os.path.isfile(os.path.join(root, n, "__init__.py")):
+                continue
+            importers = [
+                s for s in os.listdir(root)
+                if s.endswith(".py") and not s.startswith("test_")
+                and re.search(rf"(?m)^from {n}\b|^import {n}\b", read(os.path.join(root, s)))
+            ]
+            with self.subTest(package=n):
+                self.assertTrue(importers, f"no entry script imports {n}/")
+                self.assertTrue(any(s in skill for s in importers),
+                                f"SKILL.md names no script that imports {n}/")
 
     def test_all_scripts_parse(self):
         for path in self.script_paths():

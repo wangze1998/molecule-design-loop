@@ -10,7 +10,6 @@ This document records the current shareable package scope for `molecule-design-l
 - `REVIEWER_SETUP*` — installing and checking reviewer backends on your own machine
 - `optional-skills/research-lit/SKILL.md` — optional literature companion
 - `install_molecule_design_loop.sh` — public installer
-- `molecule-design-stage-src/` — sanitized reusable stage-runner source package
 - top-level docs such as `README*`, `CHANGELOG*`, `CONTRIBUTING*`, and `AGENT_GUIDE.md`
 
 ## Verified Against The Local Source Tree
