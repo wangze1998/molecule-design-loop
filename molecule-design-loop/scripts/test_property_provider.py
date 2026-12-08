@@ -558,6 +558,86 @@ class TestPreflight(unittest.TestCase):
         self.assertEqual(proc.returncode, 2)
 
 
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestFixtureProvider(unittest.TestCase):
+    HEADER = "smiles,property,value,unit,source,verified\n"
+
+    def table(self, tmp, body):
+        path = Path(tmp) / "fixture.csv"
+        path.write_text(self.HEADER + body, encoding="utf-8")
+        return path
+
+    def test_any_spelling_of_the_structure_finds_its_row_and_unverified_is_flagged(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.table(tmp, "c1ccccc1,logp_exp,2.13,log Kow,Some citation,no\n")
+            provider = FixtureProvider(path=path)
+            self.assertEqual(provider.provides, frozenset({"logp_exp"}))
+            self.assertEqual(provider.evidence_level, "论文时期结论")
+            value, status, detail = provider.answer({"smiles": "C1=CC=CC=C1"},
+                                                    ["logp_exp"]).values["logp_exp"]
+            self.assertEqual((value, status), (2.13, "ok"))
+            self.assertTrue(detail.startswith("未核原文"))
+
+    def test_verified_rows_carry_no_flag(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,Cite,yes\n"))
+            detail = provider.answer({"smiles": "CCO"}, ["logp_exp"]).values["logp_exp"][2]
+            self.assertNotIn("未核原文", detail)
+
+    def test_a_row_without_a_source_refuses_the_table(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ProviderError, "no source"):
+                FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,,no\n"))
+
+    def test_a_duplicate_row_is_refused(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ProviderError, "duplicates"):
+                FixtureProvider(path=self.table(
+                    tmp, "CCO,logp_exp,-0.31,,A,no\nOCC,logp_exp,-0.30,,B,no\n"))
+
+    def test_a_structure_not_in_the_table_is_not_run(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,A,no\n"))
+            self.assertEqual(provider.answer({"smiles": "CCN"}, ["logp_exp"]).values["logp_exp"][1],
+                             "not_run")
+
+    def test_editing_the_table_changes_the_tool_version(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            a = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,A,no\n")).tool_version
+            b = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.32,,A,no\n")).tool_version
+            self.assertNotEqual(a, b)
+
+    def test_cli_requires_a_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cands = Path(tmp) / "c.csv"
+            write_csv(cands, [{"candidate_id": "a", "smiles": "CCO"}])
+            proc = run_cli("run", "--candidates", cands, "--properties", "logp_exp",
+                           "--provider", "fixture", "--out", Path(tmp) / "o.csv", expect_ok=False)
+            self.assertIn("--fixture", proc.stdout + proc.stderr)
+
+
+@unittest.skipUnless(HAVE_RDKIT and shutil.which("xtb") and os.environ.get("XTB_OPT_TESTS"),
+                     "real-xtb optimisation tests run in the nightly job (XTB_OPT_TESTS=1)")
+class TestRealXTBOptimisation(unittest.TestCase):
+    """Some local xtb builds crash while printing optimiser progress, so the
+    optimisation path against a real binary runs only where it is known to work."""
+
+    def test_ethanol_optimises_converges_and_keeps_its_bonds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = XTBProvider(jobs_dir=tmp)
+            answer = provider.answer({"candidate_id": "etoh", "smiles": "CCO"},
+                                     ["total_energy", "dipole", "opt_status"])
+            self.assertEqual(answer.values["opt_status"][1], "ok", answer.values)
+            self.assertTrue(answer.cacheable)
+            self.assertNotIn("topology", answer.extra["geometry_warning"].replace("single_conformer", ""))
+
+
 class TestIdentity(unittest.TestCase):
     @unittest.skipUnless(HAVE_RDKIT, "RDKit required")
     def test_canonical_smiles_keeps_stereo_and_charge(self):

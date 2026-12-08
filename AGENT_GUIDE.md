@@ -93,7 +93,8 @@ One integrity rule belongs here too, because it is about what you may touch:
 - `molecule-design-loop/scripts/synthesis_gate_helper.py` — validate Step 5 gate enums, match stock building blocks, compute byproduct Δm/z & ΔcLogP purification risks, and emit `ROUND_N_BENCH_HANDOFF.md`
 - `molecule-design-loop/scripts/nmr_verify.py` — validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR peak lists (stdlib only)
 - `molecule-design-loop/scripts/state_manager.py` — validate `killed_motifs[].smarts`, compute `loop_calibration`, and record `invalidated_proxies[]` / `property_runs[]` (schema 1.4) in `DESIGN_LOOP_STATE.json`
-- `molecule-design-loop/scripts/property_provider.py` (+ `scripts/property_providers/`) — Steps 7.5–9: preflight (unserved properties, refused candidates, frozen proxies); route property requests to RDKit / xTB providers, check xTB charge, spin, convergence and bond graph, cache by geometry, write `ROUND_N_XTB_RESULTS.csv` in the schema layout
+- `molecule-design-loop/scripts/property_provider.py` (+ `scripts/property_providers/`) — Steps 7.5–9: preflight (unserved properties, refused candidates, frozen proxies); route property requests to RDKit / xTB providers, check xTB charge, spin, convergence and bond graph, cache by geometry, write `ROUND_N_XTB_RESULTS.csv` in the schema layout; a `fixture` provider reads cited reference values
+- `molecule-design-loop/scripts/run_benchmark.py` — maintenance only: replay `benchmarks/` (deterministic steps, stub + RDKit + cited fixture values) and diff against the recordings. Not part of a design round
 - `molecule-design-loop/references/candidate_schema.md` — candidate CSV contract + generation rules
 - `molecule-design-loop/references/design-loop-state-schema.md` — `DESIGN_LOOP_STATE.json` cross-round memory contract
 - `molecule-design-loop/templates/design_spec_template.md` — design brief template

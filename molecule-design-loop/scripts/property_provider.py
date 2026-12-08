@@ -123,6 +123,14 @@ def build_providers(args) -> dict:
             raise SystemExit(
                 f"provider {name!r} fabricates numbers and is not evidence; pass --allow-stub "
                 "to use it (tests and benchmarks only, never a design round)")
+        if name == "fixture":
+            if not getattr(args, "fixture", None):
+                raise SystemExit("the fixture provider needs --fixture <table.csv>")
+            try:
+                providers[name] = cls(path=args.fixture)
+            except ProviderError as exc:
+                raise SystemExit(f"fixture table refused: {exc}")
+            continue
         if name == "xtb":
             params = {"gfn": args.gfn, "opt": None if args.opt == "none" else args.opt,
                       "solvent": args.solvent or None, "embed_seed": args.embed_seed}
@@ -324,7 +332,8 @@ def cmd_list(args) -> int:
     for name in sorted(PROVIDER_CLASSES):
         cls = PROVIDER_CLASSES[name]
         print(name)
-        print(f"  provides           : {', '.join(sorted(cls.provides))}")
+        provides = ", ".join(sorted(cls.provides)) or "whatever its --fixture table holds"
+        print(f"  provides           : {provides}")
         print(f"  requires           : {', '.join(sorted(cls.requires))}")
         print(f"  evidence_level     : {cls.evidence_level}")
         print(f"  geometry_dependent : {'yes' if cls.geometry_dependent else 'no'}")
@@ -524,6 +533,7 @@ def build_parser() -> argparse.ArgumentParser:
         q.add_argument("--allow-stub", action="store_true",
                        help="permit the fabricated stub provider")
         q.add_argument("--state", help="DESIGN_LOOP_STATE.json, to honour invalidated_proxies")
+        q.add_argument("--fixture", help="cited value table for the fixture provider")
     pre.add_argument("--out", help="write ROUND_N_PREFLIGHT.md here (default: stdout)")
     pre.add_argument("--strict", action="store_true", help="exit 2 when there is a blocker")
     pre.add_argument("--max-rows", type=int, default=40, help="candidate problems listed")

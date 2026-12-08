@@ -4,6 +4,52 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.11.0 — 2026-12-09
+
+Benchmarks. The per-script tests catch a broken function; they do not catch a
+change that quietly reorders the candidates. This release adds fixed tasks with
+recorded answers, replayed on every pull request.
+
+### Added
+
+- **`scripts/run_benchmark.py`** (`--benchmark DIR | --all`, `--check`,
+  `--update`). Replays build (3), filter (4), properties (8–9) and ranking
+  diagnostics (11) for a task under `benchmarks/` and diffs a summary against
+  its `expected_summary.json`. The summary leaves out quantities that drift
+  between machines or RDKit versions (QED, SA score, tool versions, paths) and
+  rounds decimals, so a diff means behaviour. `test_run_benchmark.py` runs
+  `--all --check`, so the PR test job fails when a recording moves unexplained.
+- **`benchmarks/electronics_series`** — four N-methylbenzamides; tests the
+  pipeline (real RDKit descriptors, stub frontier orbitals, dominance and
+  control handling).
+- **`benchmarks/logp_reference`** — eight simple aromatics; checks one chemical
+  fact: RDKit Crippen clogP ranks them like reported experimental logP
+  (Kendall τ-b 0.786 recorded, floor 0.6). A failed check fails the run even
+  without `--check`, and `--update` refuses to record it.
+- **`fixture` provider** (`property_providers/fixture_provider.py`, evidence
+  level `论文时期结论`): read-only values from a cited CSV. A row without a
+  source refuses the table; duplicates are refused; rows match on canonical
+  SMILES; `verified: no` rows carry `未核原文` in their detail; the table digest
+  is the tool version, so an edit invalidates its cache. `--fixture` on
+  `preflight` and `run`.
+- **`.github/workflows/xtb-nightly.yml`** — installs conda-forge `xtb` and runs
+  the suite with `XTB_OPT_TESTS=1`, including a real optimisation that must
+  converge and keep its bonds. Not part of the PR gate.
+- `benchmarks/README.md`; `CONTRIBUTING*` explain `pytest` and when to
+  re-record.
+
+### Note
+
+- The `logp_reference` values are classic compilation values marked
+  `verified: no`; they have not been checked against the original publication
+  in this repository.
+
+### Changed
+
+- `SKILL.md` names `run_benchmark.py` as maintenance, not a design step.
+
+---
+
 ## v0.10.0 — 2026-12-09
 
 Preflight and calibrated deference, enforced. v0.9.0 made the calculation a

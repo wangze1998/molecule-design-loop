@@ -3,7 +3,7 @@ name: "molecule-design-loop"
 description: "Constraint-driven design loop for small molecules, polymers and materials. Use when the user asks to design molecules, ligands, inhibitors, hosts, catalysts, dyes, photoswitches, monomers, repeat units or copolymers against a written design spec; for SAR-guided analog series; or for an autonomous design round with literature grounding, RDKit filtering, synthesis-feasibility triage, structural review before calculation, optional xTB evidence, and scored iteration. Mines the user's Zotero library and searches current literature in parallel. Nickname: ArtArmAi. Triggers: ArtArmAi, molecule design loop, design a series, 分子设计, 设计一轮候选物, candidate generation, scaffold optimisation, polymer repeat-unit design."
 license: "MIT"
 metadata:
-  version: "0.10.0"
+  version: "0.11.0"
   requires: "Python 3.9+, RDKit; PyYAML for build_candidates.py / synthesis_gate_helper.py"
 ---
 
@@ -300,7 +300,8 @@ place; never overwrite earlier rounds.
 | `synthesis_gate_helper.py` | validate Step 5 enums, stock matches, byproduct Δm/z & ΔcLogP risks, and `ROUND_N_BENCH_HANDOFF.md` |
 | `nmr_verify.py` | validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR (stdlib only) |
 | `state_manager.py` | validate SMARTS, compute `loop_calibration`, and record `invalidated_proxies[]` / `property_runs[]` in `DESIGN_LOOP_STATE.json` |
-| `property_provider.py` | Steps 7.5–9: preflight and route property requests to providers (RDKit, xTB), check xTB charge, spin and topology, cache by geometry |
+| `run_benchmark.py` | maintenance, not a design step: replay `benchmarks/` and diff against the recordings |
+| `property_provider.py` | Steps 7.5–9: preflight and route property requests to providers (RDKit, xTB, cited fixture tables), check xTB charge, spin and topology, cache by geometry |
 
 When a new helper is needed: one entrypoint, reusable parts, per-run config. Never
 hard-code a round number, molecule, path or threshold; read evolving constraints from

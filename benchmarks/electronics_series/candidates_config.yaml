@@ -1,0 +1,89 @@
+# Benchmark input, not a design. See ../README.md.
+#
+# Four substituted N-methylbenzamides. The chemistry is deliberately plain and
+# public: the point of this file is that it never changes, so two runs of the
+# deterministic pipeline can be compared line by line.
+
+allowed_elements: [C, H, N, O, F]
+
+count_smarts:
+  amide: "C(=O)N"
+
+fragments:
+  methyl:  {smiles: "C",  desc: "methyl",   label: "Me"}
+  methoxy: {smiles: "OC", desc: "methoxy",  label: "OMe"}
+  fluoro:  {smiles: "F",  desc: "fluoro",   label: "F"}
+  nitrile: {smiles: "C#N", desc: "nitrile", label: "CN"}
+
+scaffolds:
+  benzamide:
+    template: "{r1}c1ccc({r2})cc1C(=O)NC"
+    counts: {amide: 1}
+
+text_blocks:
+  evidence: >-
+    Benchmark run. Descriptors are real RDKit values; frontier-orbital and
+    dipole values come from the stub provider and are not evidence about any
+    molecule.
+
+defaults:
+  design_mode: small_molecule
+  zotero_grounding: none
+  computational_evidence_role: "{{evidence}}"
+
+candidates:
+  - candidate_id: B1
+    scaffold: benzamide
+    slots: {r1: methyl, r2: methoxy}
+    role: lead
+    design_move: "para methoxy donor"
+    target_constraint: "raise the HOMO"
+    rationale: "{candidate_id}: benchmark row, donor arm."
+    expected_proxy_effect: "higher HOMO than B2"
+    risk: none
+    synthesis_hypothesis: "amide coupling from the commercial acid"
+    make_or_buy_hint: buy
+    building_block_source: purchasable
+    experimental_readout: "UV-vis absorption onset"
+
+  - candidate_id: B2
+    scaffold: benzamide
+    slots: {r1: methyl, r2: methyl}
+    role: control
+    design_move: "para methyl, unchanged"
+    target_constraint: "baseline"
+    rationale: "{candidate_id}: benchmark control row."
+    expected_proxy_effect: "no change"
+    risk: none
+    synthesis_hypothesis: "commercially available"
+    make_or_buy_hint: buy
+    building_block_source: in_stock
+    experimental_readout: "UV-vis absorption onset"
+
+  - candidate_id: B3
+    scaffold: benzamide
+    slots: {r1: fluoro, r2: nitrile}
+    role: lead
+    design_move: "ortho fluoro plus para nitrile"
+    target_constraint: "lower the LUMO"
+    rationale: "{candidate_id}: benchmark row, acceptor arm."
+    expected_proxy_effect: "lower LUMO than B2"
+    risk: "two changes in one row"
+    synthesis_hypothesis: "two steps from the commercial nitrile"
+    make_or_buy_hint: make_on_demand
+    building_block_source: purchasable
+    experimental_readout: "UV-vis absorption onset"
+
+  - candidate_id: B4
+    scaffold: benzamide
+    slots: {r1: fluoro, r2: methoxy}
+    role: lead
+    design_move: "ortho fluoro plus para methoxy"
+    target_constraint: "push-pull across the ring"
+    rationale: "{candidate_id}: benchmark row, mixed arm."
+    expected_proxy_effect: "intermediate gap"
+    risk: none
+    synthesis_hypothesis: "amide coupling from the commercial acid"
+    make_or_buy_hint: buy
+    building_block_source: purchasable
+    experimental_readout: "UV-vis absorption onset"

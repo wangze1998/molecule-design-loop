@@ -9,14 +9,20 @@ provider means adding a module, not editing a growing script:
 * ``rdkit_provider``  -- geometry-free descriptors
 * ``xtb_provider``    -- GFN-xTB with charge, spin and topology checks
 * ``stub_provider``   -- reproducible fabricated values for tests and benchmarks
+* ``fixture_provider`` -- read-only values from a cited table (literature)
+* ``state``           -- frozen / demoted proxies from DESIGN_LOOP_STATE.json
 
 See references/property-provider-protocol.md.
 """
 
+from .fixture_provider import FixtureProvider
 from .rdkit_provider import RDKitProvider
 from .stub_provider import StubProvider
 from .xtb_provider import XTBProvider
 
-PROVIDER_CLASSES = {cls.name: cls for cls in (RDKitProvider, XTBProvider, StubProvider)}
+PROVIDER_CLASSES = {
+    cls.name: cls for cls in (RDKitProvider, XTBProvider, StubProvider, FixtureProvider)
+}
 
-__all__ = ["PROVIDER_CLASSES", "RDKitProvider", "StubProvider", "XTBProvider"]
+__all__ = ["PROVIDER_CLASSES", "FixtureProvider", "RDKitProvider", "StubProvider",
+           "XTBProvider"]

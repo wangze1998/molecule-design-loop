@@ -1,0 +1,8 @@
+{
+  "name": "electronics_series",
+  "description": "Four substituted N-methylbenzamides through build, filter, properties and ranking. Descriptors are real RDKit; xTB-type properties come from the stub provider. Tests the pipeline's determinism and plumbing, not chemistry.",
+  "filter_args": ["--max-mw", "400", "--max-rotatable", "8", "--allowed-elements", "C,H,N,O,F"],
+  "properties": ["mw", "clogp", "tpsa", "homo_lumo_gap", "dipole"],
+  "providers": "rdkit,stub",
+  "pareto_rank_mode": "protocol"
+}
