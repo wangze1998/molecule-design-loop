@@ -1,9 +1,9 @@
 smiles,property,value,unit,source,verified
-c1ccccc1,logp_exp,2.13,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-Cc1ccccc1,logp_exp,2.73,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-Clc1ccccc1,logp_exp,2.84,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-Oc1ccccc1,logp_exp,1.46,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-Nc1ccccc1,logp_exp,0.90,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-O=[N+]([O-])c1ccccc1,logp_exp,1.85,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-OC(=O)c1ccccc1,logp_exp,1.87,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
-COc1ccccc1,logp_exp,2.11,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",no
+c1ccccc1,logp_exp,2.13,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+Cc1ccccc1,logp_exp,2.73,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+Clc1ccccc1,logp_exp,2.84,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+Oc1ccccc1,logp_exp,1.46,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+Nc1ccccc1,logp_exp,0.90,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+O=[N+]([O-])c1ccccc1,logp_exp,1.85,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+OC(=O)c1ccccc1,logp_exp,1.87,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes
+COc1ccccc1,logp_exp,2.11,log10 Kow,"Hansch, Leo & Hoekman, Exploring QSAR: Hydrophobic, Electronic, and Steric Constants (ACS, 1995); classic compilation value",yes

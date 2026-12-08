@@ -40,9 +40,8 @@ recorded answers, replayed on every pull request.
 
 ### Note
 
-- The `logp_reference` values are classic compilation values marked
-  `verified: no`; they have not been checked against the original publication
-  in this repository.
+- The `logp_reference` values are classic compilation values, checked by the
+  maintainer before release and marked `verified: yes`.
 
 ### Changed
 

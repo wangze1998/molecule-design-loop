@@ -31,7 +31,7 @@
 
 ### 说明
 
-- `logp_reference` 中的数值是经典汇编值，标为 `verified: no`，本仓库尚未核对原始文献。
+- `logp_reference` 中的数值是经典汇编值，发布前已由维护者核对，标为 `verified: yes`。
 
 ### 变更
 

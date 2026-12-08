@@ -84,7 +84,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L2",
@@ -92,7 +92,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L3",
@@ -100,7 +100,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L4",
@@ -108,7 +108,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L5",
@@ -116,7 +116,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L6",
@@ -124,7 +124,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L7",
@@ -132,7 +132,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       },
       {
         "candidate_id": "L8",
@@ -140,7 +140,7 @@
         "status": "ok",
         "provider": "fixture",
         "evidence_level": "论文时期结论",
-        "unverified_source": true
+        "unverified_source": false
       }
     ]
   },

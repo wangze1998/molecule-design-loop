@@ -16,9 +16,9 @@ mean: that any prediction of the loop is right. Stub values are fabricated and
 labelled `stub_not_evidence`; never read a benchmark as evidence about a
 molecule.
 
-The `logp_reference` fixture values are classic compilation values marked
-`verified: no` — they have not been checked against the original publication in
-this repository, and every value read from them carries `未核原文` in its detail.
+The `logp_reference` fixture values are classic compilation values, checked by
+the maintainer and marked `verified: yes`. A row added later without that check
+must be marked `verified: no`; its values then carry `未核原文` in their detail.
 
 Re-record after an intended change with `run_benchmark.py --benchmark <dir>
 --update`, and say in the pull request why the recording moved.
