@@ -415,6 +415,229 @@ class TestRealXTB(unittest.TestCase):
             self.assertLess(answer.values["total_energy"][0], 0)
 
 
+def state_file(directory: Path, proxy_name: str, status: str = "frozen", proxy_id="px_r1_01"):
+    path = directory / "DESIGN_LOOP_STATE.json"
+    path.write_text(json.dumps({"schema_version": "1.4", "invalidated_proxies": [{
+        "proxy_id": proxy_id, "proxy_name": proxy_name, "invalidated_in_round": 1,
+        "reason": "measured trend ran opposite", "evidence_ref":
+        "ROUND_1_EXPERIMENT_RESULTS.csv:c7", "replacement_hypothesis": "measure it directly",
+        "status": status}]}), encoding="utf-8")
+    return path
+
+
+class TestGateMatching(unittest.TestCase):
+    def gate(self, name, provider="xtb", method="GFN2-xTB/opt-normal", prop="dipole",
+             status="frozen"):
+        from property_providers.state import gate
+        return gate([{"proxy_name": name, "status": status}], provider, method, prop)
+
+    def test_exact_names_match(self):
+        for name in ("dipole", "xtb", "GFN2-xTB/opt-normal", "xtb:dipole", "xtb_dipole"):
+            with self.subTest(name=name):
+                self.assertIsNotNone(self.gate(name))
+
+    def test_a_substring_does_not_match(self):
+        self.assertIsNone(self.gate("gap", prop="homo_lumo_gap"))
+        self.assertIsNone(self.gate("dip"))
+
+    def test_reinstated_never_gates(self):
+        from property_providers.state import load_proxies
+        with tempfile.TemporaryDirectory() as tmp:
+            path = state_file(Path(tmp), "dipole", status="reinstated")
+            self.assertEqual(load_proxies(str(path)), [])
+
+
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestFrozenProxies(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.fake = make_fake_xtb(self.dir)
+        self.cands = self.dir / "c.csv"
+        write_csv(self.cands, [{"candidate_id": "etoh", "smiles": "CCO"}])
+        self.out = self.dir / "p.csv"
+        self.cache = self.dir / "cache.sqlite"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_xtb(self, *extra, expect_ok=True):
+        return run_cli("run", "--candidates", self.cands, "--properties", "dipole,total_energy",
+                       "--provider", "xtb", "--xtb-binary", self.fake, "--cache", self.cache,
+                       "--out", self.out, *extra, env={"FAKE_XTB_MODE": "ok"},
+                       expect_ok=expect_ok)
+
+    def test_run_stops_on_a_frozen_source(self):
+        state = state_file(self.dir, "dipole")
+        proc = self.run_xtb("--state", state, expect_ok=False)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIn("froze", proc.stdout + proc.stderr)
+
+    def test_a_value_cached_before_the_freeze_is_not_served_after_it(self):
+        self.run_xtb()  # round 1: dipole computed and cached
+        self.assertEqual({r["cache"] for r in read_csv(self.out)}, {"miss"})
+        state = state_file(self.dir, "dipole")  # round 3: an experiment froze it
+        self.run_xtb("--state", state, "--ignore-frozen")
+        rows = {r["property"]: r for r in read_csv(self.out)}
+        self.assertEqual(rows["dipole"]["cache"], "refused_frozen")
+        self.assertEqual(rows["dipole"]["value"], "")
+        self.assertEqual(rows["dipole"]["gate"], "frozen:px_r1_01")
+        self.assertEqual(rows["total_energy"]["cache"], "hit")  # unrelated property unaffected
+
+    def test_a_demoted_source_computes_but_is_labelled(self):
+        state = state_file(self.dir, "xtb:dipole", status="demoted")
+        wide = self.dir / "w.csv"
+        self.run_xtb("--state", state, "--xtb-results", wide)
+        rows = {r["property"]: r for r in read_csv(self.out)}
+        self.assertEqual(rows["dipole"]["status"], "ok")
+        self.assertEqual(rows["dipole"]["gate"], "demoted:px_r1_01")
+        self.assertIn("cannot raise a score", read_csv(wide)[0]["notes"])
+
+
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestPreflight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        self.fake = make_fake_xtb(self.dir)
+        self.cands = self.dir / "c.csv"
+        self.out = self.dir / "ROUND_1_PREFLIGHT.md"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def preflight(self, rows, props="dipole", *extra, expect_ok=True):
+        write_csv(self.cands, rows)
+        return run_cli("preflight", "--candidates", self.cands, "--properties", props,
+                       "--provider", "rdkit,xtb", "--xtb-binary", self.fake, "--out", self.out,
+                       *extra, expect_ok=expect_ok)
+
+    def test_clean_round_has_no_blockers(self):
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}])
+        text = self.out.read_text("utf-8")
+        self.assertIn("## Blockers\n\nNone.", text)
+        self.assertIn("xtb-9.9.9+fake123", text)
+
+    def test_unserved_property_is_a_blocker(self):
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], props="dipole,melting_point")
+        self.assertIn("**No provider** serves melting_point", self.out.read_text("utf-8"))
+
+    def test_a_charge_contradiction_is_caught_before_approval(self):
+        self.preflight([{"candidate_id": "ion", "smiles": "CC(=O)[O-]", "charge": "0"},
+                        {"candidate_id": "ok", "smiles": "CC(=O)[O-]"}])
+        text = self.out.read_text("utf-8")
+        self.assertIn("| ion | xtb | charge column says 0 but the SMILES has formal charge -1 |", text)
+        self.assertNotIn("| ok |", text)
+
+    def test_an_unparseable_structure_is_listed(self):
+        self.preflight([{"candidate_id": "bad", "smiles": "C1CC"}])
+        self.assertIn("| bad | structure | unparseable SMILES |", self.out.read_text("utf-8"))
+
+    def test_frozen_is_a_blocker_and_demoted_is_a_note_with_its_evidence(self):
+        state = state_file(self.dir, "dipole")
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], "dipole", "--state", state)
+        text = self.out.read_text("utf-8")
+        self.assertIn("**Frozen source**", text)
+        self.assertIn("ROUND_1_EXPERIMENT_RESULTS.csv:c7", text)
+        self.assertIn("measure it directly", text)
+        state = state_file(self.dir, "dipole", status="demoted")
+        self.preflight([{"candidate_id": "a", "smiles": "CCO"}], "dipole", "--state", state)
+        text = self.out.read_text("utf-8")
+        self.assertIn("## Notes", text)
+        self.assertIn("Demoted source", text)
+
+    def test_missing_xtb_is_a_blocker(self):
+        write_csv(self.cands, [{"candidate_id": "a", "smiles": "CCO"}])
+        run_cli("preflight", "--candidates", self.cands, "--properties", "dipole",
+                "--provider", "xtb", "--xtb-binary", self.dir / "absent", "--out", self.out)
+        self.assertIn("xtb is not available", self.out.read_text("utf-8"))
+
+    def test_strict_exits_two_on_a_blocker(self):
+        proc = self.preflight([{"candidate_id": "bad", "smiles": "C1CC"}], "dipole", "--strict",
+                              expect_ok=False)
+        self.assertEqual(proc.returncode, 2)
+
+
+@unittest.skipUnless(HAVE_RDKIT, "RDKit required")
+class TestFixtureProvider(unittest.TestCase):
+    HEADER = "smiles,property,value,unit,source,verified\n"
+
+    def table(self, tmp, body):
+        path = Path(tmp) / "fixture.csv"
+        path.write_text(self.HEADER + body, encoding="utf-8")
+        return path
+
+    def test_any_spelling_of_the_structure_finds_its_row_and_unverified_is_flagged(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.table(tmp, "c1ccccc1,logp_exp,2.13,log Kow,Some citation,no\n")
+            provider = FixtureProvider(path=path)
+            self.assertEqual(provider.provides, frozenset({"logp_exp"}))
+            self.assertEqual(provider.evidence_level, "论文时期结论")
+            value, status, detail = provider.answer({"smiles": "C1=CC=CC=C1"},
+                                                    ["logp_exp"]).values["logp_exp"]
+            self.assertEqual((value, status), (2.13, "ok"))
+            self.assertTrue(detail.startswith("未核原文"))
+
+    def test_verified_rows_carry_no_flag(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,Cite,yes\n"))
+            detail = provider.answer({"smiles": "CCO"}, ["logp_exp"]).values["logp_exp"][2]
+            self.assertNotIn("未核原文", detail)
+
+    def test_a_row_without_a_source_refuses_the_table(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ProviderError, "no source"):
+                FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,,no\n"))
+
+    def test_a_duplicate_row_is_refused(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            with self.assertRaisesRegex(ProviderError, "duplicates"):
+                FixtureProvider(path=self.table(
+                    tmp, "CCO,logp_exp,-0.31,,A,no\nOCC,logp_exp,-0.30,,B,no\n"))
+
+    def test_a_structure_not_in_the_table_is_not_run(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,A,no\n"))
+            self.assertEqual(provider.answer({"smiles": "CCN"}, ["logp_exp"]).values["logp_exp"][1],
+                             "not_run")
+
+    def test_editing_the_table_changes_the_tool_version(self):
+        from property_providers import FixtureProvider
+        with tempfile.TemporaryDirectory() as tmp:
+            a = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.31,,A,no\n")).tool_version
+            b = FixtureProvider(path=self.table(tmp, "CCO,logp_exp,-0.32,,A,no\n")).tool_version
+            self.assertNotEqual(a, b)
+
+    def test_cli_requires_a_table(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cands = Path(tmp) / "c.csv"
+            write_csv(cands, [{"candidate_id": "a", "smiles": "CCO"}])
+            proc = run_cli("run", "--candidates", cands, "--properties", "logp_exp",
+                           "--provider", "fixture", "--out", Path(tmp) / "o.csv", expect_ok=False)
+            self.assertIn("--fixture", proc.stdout + proc.stderr)
+
+
+@unittest.skipUnless(HAVE_RDKIT and shutil.which("xtb") and os.environ.get("XTB_OPT_TESTS"),
+                     "real-xtb optimisation tests run in the nightly job (XTB_OPT_TESTS=1)")
+class TestRealXTBOptimisation(unittest.TestCase):
+    """Some local xtb builds crash while printing optimiser progress, so the
+    optimisation path against a real binary runs only where it is known to work."""
+
+    def test_ethanol_optimises_converges_and_keeps_its_bonds(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            provider = XTBProvider(jobs_dir=tmp)
+            answer = provider.answer({"candidate_id": "etoh", "smiles": "CCO"},
+                                     ["total_energy", "dipole", "opt_status"])
+            self.assertEqual(answer.values["opt_status"][1], "ok", answer.values)
+            self.assertTrue(answer.cacheable)
+            self.assertNotIn("topology", answer.extra["geometry_warning"].replace("single_conformer", ""))
+
+
 class TestIdentity(unittest.TestCase):
     @unittest.skipUnless(HAVE_RDKIT, "RDKit required")
     def test_canonical_smiles_keeps_stereo_and_charge(self):

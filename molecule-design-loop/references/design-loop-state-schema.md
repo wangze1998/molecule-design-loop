@@ -12,7 +12,7 @@ It is **not** a free-form scratchpad. The fields below are a contract: Step 3 (c
 
 ## Top-level keys
 
-- `schema_version`: string, currently `"1.3"`. `1.1` added `provenance` and `change_requests`; `1.2` added `reviewer_routes`; `1.3` adds `invalidated_proxies` (calibrated deference: freeze computational proxies falsified by experiment). An older file without them is still valid and gains them at its next round. Use `scripts/state_manager.py` rather than hand-editing JSON.
+- `schema_version`: string, currently `"1.4"`. `1.1` added `provenance` and `change_requests`; `1.2` added `reviewer_routes`; `1.3` added `invalidated_proxies` (calibrated deference: freeze computational proxies falsified by experiment); `1.4` adds `property_runs` (which provider answered each property request, and how much was reused from the cache). An older file without them is still valid and gains them at its next round. Use `scripts/state_manager.py` rather than hand-editing JSON.
 - `design_mode`: `"small_molecule"` or `"polymer"`.
 - `current_round`: integer, the round just completed.
 - `max_rounds`: integer (matches `MAX_ROUNDS`).
@@ -29,6 +29,7 @@ It is **not** a free-form scratchpad. The fields below are a contract: Step 3 (c
 - `provenance`: array — which skill version, spec and environment each round ran on, and every verify (see below).
 - `change_requests`: array — requests to change the skill raised during runs, and how each was decided (see below).
 - `reviewer_routes`: array — which backend reviewed and searched each round, every attempt including failed ones, and whether the review was independent (see below).
+- `property_runs`: array — which provider answered each property request, by which method and tool version, at what evidence level, and how many values were reused rather than computed (see below).
 - `notes`: optional free-text string for retractions, approved spec changes, or cross-round caveats.
 
 ### `killed_motifs[]` (each object)
@@ -164,6 +165,7 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
 - **Step 1** writes `available_building_blocks[]` from the locked design spec's known-materials / preferred-vendor fields.
 - **Step 3** opens `provenance[]` for the round with a snapshot (see [run-integrity-protocol.md](run-integrity-protocol.md)), then reads `killed_motifs[]` and excludes any candidate matching a killed `smarts` or `murcko_scaffold`, unless the candidate carries an explicit documented rescue hypothesis in its `rationale`. It also biases a portion of the round toward `available_building_blocks[]` (tagged `building_block_source`).
 - **Step 4** assembles `--forbidden-smarts` as the union of the design spec's `forbidden_motifs` and every `killed_motifs[].smarts`.
+- **Step 7.5** reads `invalidated_proxies[]` through `property_provider.py preflight`; **Steps 8–9** refuse a `frozen` source on every request, before the cache, and append `property_runs[]`.
 - **Step 11** may read `successful_moves[]`, `evidence_gaps[]`, and `invalidated_proxies[]` (`frozen` proxies cannot support a score boost).
 - **Step 12** runs `scripts/state_manager.py` to append `killed_motifs[]` / `failed_reactions[]` / `invalidated_proxies[]` entries, validate SMARTS, and update `loop_calibration` deterministically.
 - **Steps 7, 11, 12** append a verification to the round's `provenance[]` entry and stop on anything but `ok` (or a `spec_drift` the user approved).
@@ -171,11 +173,25 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
 - **Step 0** appends the round's resolved routes to `reviewer_routes[]`; **Steps 1.5-B, 3.5, 5.5, 9.5, 11** append each attempt.
 - **Step 13** reports `loop_calibration` in `DESIGN_REPORT.md`, unflattering results included, and reports `provenance[]`, `change_requests[]` and `reviewer_routes[]` under *Run integrity*.
 
+### `property_runs[]` (each object)
+
+One per round per property. Recorded with `state_manager.py record-round --property-runs-json ROUND_N_PROPERTY_RUNS.json`, the summary `property_provider.py run --runs-json` writes. Procedure in [property-provider-protocol.md](property-provider-protocol.md).
+
+- `round`: integer.
+- `property`: e.g. `"homo_lumo_gap"`.
+- `provider`: `rdkit`, `xtb`, or a provider added later. `stub` is refused: its values are not evidence.
+- `method`: what ran, e.g. `"GFN2-xTB/opt-normal"`.
+- `tool_version`: e.g. `"xtb-6.7.1+edcfbbe"` (optional).
+- `evidence_level`: stamped by the provider, never written by hand.
+- `cache_hits`: integer ≥ 0 — values reused from `property_cache.sqlite`. Step 13 reports these as reuse, not as fresh calculations.
+- `computed`: integer ≥ 0 — values calculated this round.
+- `failed`: integer ≥ 0 — requests that ended `fail` / `not_run` / `unknown`, including refusals of frozen sources. These carry no number.
+
 ## Minimal valid example
 
 ```json
 {
-  "schema_version": "1.3",
+  "schema_version": "1.4",
   "design_mode": "small_molecule",
   "current_round": 1,
   "max_rounds": 3,
@@ -334,6 +350,19 @@ One per role per round, plus one per attempt after a failure, so a fallback is n
       "rebuttal_rounds": 1,
       "disputed": ["cand_11"],
       "raw_file": "_reviews/ROUND_1_step3.5_codex@agent-hud_raw.md"
+    }
+  ],
+  "property_runs": [
+    {
+      "round": 1,
+      "property": "homo_lumo_gap",
+      "provider": "xtb",
+      "method": "GFN2-xTB/opt-normal",
+      "tool_version": "xtb-6.7.1",
+      "evidence_level": "计算模型",
+      "cache_hits": 3,
+      "computed": 9,
+      "failed": 1
     }
   ],
   "notes": ""

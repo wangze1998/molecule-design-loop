@@ -1,0 +1,158 @@
+{
+  "benchmark": "logp_reference",
+  "candidate_ids": [
+    "L1",
+    "L2",
+    "L3",
+    "L4",
+    "L5",
+    "L6",
+    "L7",
+    "L8"
+  ],
+  "properties": {
+    "clogp": [
+      {
+        "candidate_id": "L1",
+        "value": "1.69",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L2",
+        "value": "2.00",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L3",
+        "value": "2.34",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L4",
+        "value": "1.39",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L5",
+        "value": "1.27",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L6",
+        "value": "1.59",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L7",
+        "value": "1.38",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L8",
+        "value": "1.70",
+        "status": "ok",
+        "provider": "rdkit",
+        "evidence_level": "计算模型",
+        "unverified_source": false
+      }
+    ],
+    "logp_exp": [
+      {
+        "candidate_id": "L1",
+        "value": "2.13",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L2",
+        "value": "2.73",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L3",
+        "value": "2.84",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L4",
+        "value": "1.46",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L5",
+        "value": "0.90",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L6",
+        "value": "1.85",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L7",
+        "value": "1.87",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      },
+      {
+        "candidate_id": "L8",
+        "value": "2.11",
+        "status": "ok",
+        "provider": "fixture",
+        "evidence_level": "论文时期结论",
+        "unverified_source": false
+      }
+    ]
+  },
+  "checks": [
+    {
+      "kind": "rank_agreement",
+      "x": "clogp",
+      "y": "logp_exp",
+      "n": 8,
+      "kendall_tau_b": 0.786,
+      "min_kendall_tau_b": 0.6,
+      "passed": true
+    }
+  ]
+}

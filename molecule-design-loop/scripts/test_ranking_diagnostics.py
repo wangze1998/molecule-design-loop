@@ -336,3 +336,31 @@ class ControlRoleTest(ToolRunnerMixin, unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AllScoresUnknownTest(unittest.TestCase):
+    """v0.10.0: a frozen proxy can leave the property-fit column entirely unknown.
+    Step 11 must degrade to 'not assessed', not crash or divide by zero."""
+
+    ROWS = [
+        "candidate_id,role,gemini_constraint_score,synthesis_cost,time_to_first_sample,"
+        "overall_yield_estimate,hazard_toxicity_flag,make_or_buy",
+        "A,candidate,unknown,low,days,high,none,buy",
+        "B,candidate,unknown,medium,weeks,medium,none,buy",
+        "C,candidate,unknown,high,months,low,standard_care,make_on_demand",
+    ]
+
+    def test_degrades_without_crashing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            src, out, report = tmp / "in.csv", tmp / "out.csv", tmp / "r.md"
+            src.write_text("\n".join(self.ROWS) + "\n", encoding="utf-8")
+            proc = subprocess.run(
+                [sys.executable, str(SCRIPT_PATH), "--pareto-rank-mode", "protocol",
+                 "--report", str(report), str(src), str(out)],
+                capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            with out.open(newline="", encoding="utf-8") as handle:
+                rows = list(csv.DictReader(handle))
+            self.assertEqual({r["practicality_dominance"] for r in rows}, {"not_assessed"})
+            self.assertIn("Not comparable", report.read_text(encoding="utf-8"))

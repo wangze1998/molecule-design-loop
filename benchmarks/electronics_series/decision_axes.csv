@@ -1,0 +1,5 @@
+candidate_id,role,gemini_constraint_score,synthesis_cost,time_to_first_sample,overall_yield_estimate,hazard_toxicity_flag,make_or_buy
+B1,candidate,4,low,days,high,none,buy
+B2,control,3,low,same_day,high,none,buy
+B3,candidate,5,high,weeks,low,standard_care,make_on_demand
+B4,candidate,4,low,days,medium,none,buy

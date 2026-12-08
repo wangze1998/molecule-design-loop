@@ -4,6 +4,73 @@
 
 ---
 
+## v0.11.0 — 2026-12-09
+
+基准任务。逐脚本测试抓得住坏掉的函数，抓不住悄悄改变候选排序的改动。本版加入带录制
+答案的固定任务，每个 PR 都会重放。
+
+### 新增
+
+- **`scripts/run_benchmark.py`**（`--benchmark DIR | --all`、`--check`、`--update`）。对
+  `benchmarks/` 下的任务重放构建（3）、过滤（4）、性质（8–9）、排序诊断（11），并把摘要与
+  `expected_summary.json` 比对。摘要不含会随机器或 RDKit 版本漂移的量（QED、SA score、工具版本、
+  路径），小数统一取整，所以出现差异就意味着行为变了。`test_run_benchmark.py` 会跑
+  `--all --check`，录制结果无故变动时 PR 测试失败。
+- **`benchmarks/electronics_series`**——四个 N-甲基苯甲酰胺；测流水线（RDKit 描述符为真值、
+  前线轨道用 stub、支配关系与对照处理）。
+- **`benchmarks/logp_reference`**——八个简单芳香化合物；检验一条化学事实：RDKit Crippen clogP
+  的排序与文献报道的实验 logP 一致（录得 Kendall τ-b 0.786，下限 0.6）。检验不过关时即使不加
+  `--check` 也判失败，`--update` 拒绝录制。
+- **`fixture` 提供者**（`property_providers/fixture_provider.py`，证据等级 `论文时期结论`）：
+  从带出处的 CSV 只读取值。任何一行缺出处则整表拒收；重复行拒收；按规范 SMILES 匹配；
+  `verified: no` 的行在 detail 中带「未核原文」；表格摘要即工具版本，改表即令缓存失效。
+  `preflight` 与 `run` 新增 `--fixture`。
+- **`.github/workflows/xtb-nightly.yml`**——安装 conda-forge 的 `xtb`，以 `XTB_OPT_TESTS=1` 跑全部
+  测试，包括一次必须收敛且成键不变的真实几何优化。不进 PR 门禁。
+- `benchmarks/README.md`；`CONTRIBUTING*` 说明如何跑 `pytest`、何时重新录制。
+
+### 说明
+
+- `logp_reference` 中的数值是经典汇编值，发布前已由维护者核对，标为 `verified: yes`。
+
+### 变更
+
+- `SKILL.md` 把 `run_benchmark.py` 列为维护工具，不是设计步骤。
+
+---
+
+## v0.10.0 — 2026-12-09
+
+预检与校准弃权真正落地。v0.9.0 把计算变成请求；本版在请用户审批之前先检查这个请求，
+并把被实验证伪的代理挡在外面。
+
+### 新增
+
+- **`property_provider.py preflight`**（新的第 7.5 步，在第 7 步提问之前运行）。写出
+  `ROUND_N_PREFLIGHT.md`：路由表（性质 → 提供者、方法、工具版本、证据等级、闸门）与阻断项——
+  没有提供者能给的性质、提供者会拒收的候选（无法解析、缺列、`charge` 与 SMILES 矛盾、电子数
+  不允许的多重度、嵌入失败）、xTB 不可用，以及被冻结的来源（附证据与替代假设）。被降级的来源
+  列为备注。不运行任何计算。`--strict` 时有阻断项则退出码为 2。
+- **`run --state` 拒收冻结代理。** 性质的提供者、方法或名称与 `invalidated_proxies[]` 中状态
+  为 `frozen` 的条目匹配时一律拒收；每次请求都对照当前状态、并在查缓存之前检查——冻结之前缓存
+  的值在冻结之后不会被复用。`--ignore-frozen` 改为记录拒收行（`cache=refused_frozen`）而不中止。
+  `demoted` 来源照算，带 `gate=demoted:<id>` 和「不能抬高分数」的备注。名称精确匹配，绝不按子串
+  （`property_providers/state.py`）。
+- **Schema 1.4**：`DESIGN_LOOP_STATE.json` 新增 `property_runs[]`（性质、提供者、方法、工具版本、
+  证据等级、缓存命中数、实算数、失败数）。`state_manager.py record-round --property-runs-json`
+  直接读入 `run --runs-json` 的汇总；`--property-run` 接收单条。拒绝记录 stub 运行。Schema 1.3
+  文件原样通过校验，下次写入时升级。
+- `ROUND_N_PROPERTIES.csv` 新增 `gate` 列。
+- 测试：冻结前缓存的值在冻结后被拒收；降级标记；精确名称匹配；每一种预检阻断项；1.3 → 1.4
+  升级幂等；整列分数为 `unknown` 时第 11 步降级为 `not_assessed` 而不报错。
+
+### 变更
+
+- `SKILL.md` 新增第 7.5 步，第 9 步加 `--state`。同步更新 `design-loop-state-schema.md`、
+  `property-provider-protocol.md` 与 `AGENT_GUIDE.md`。
+
+---
+
 ## v0.9.0 — 2026-12-08
 
 第 8–9 步脚本化。xTB 是最后一个由模型手工跑的计算：失败的任务可能以数字进入

@@ -3,7 +3,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 ![Claude Code Skill](https://img.shields.io/badge/Claude_Code-skill-black)
 ![Codex Skill](https://img.shields.io/badge/Codex-skill-black)
-![Status](https://img.shields.io/badge/status-v0.9.0-blue)
+![Status](https://img.shields.io/badge/status-v0.11.0-blue)
 
 **ArtArmAi** is the nickname of this skill; its technical name, used for installation and loading, stays `molecule-design-loop`.
 
@@ -11,7 +11,9 @@ Open agent skill for constraint-driven molecule and polymer design, for Claude C
 
 [English](README.md) | [中文说明](README.zh-CN.md) | [Changelog](CHANGELOG.md) | [Share Package](SHARE_PACKAGE.md)
 
-> **Current release: v0.9.0** (2026-12-08). Steps 8–9 get a script: new `property_provider.py` routes property requests to providers (RDKit, xTB) that stamp their own method and evidence level, refuses xTB results whose charge, spin or bond graph do not match the SMILES, caches by geometry (not by InChIKey) so two conformers never share a number, and writes `ROUND_N_XTB_RESULTS.csv` in the layout Step 9.5 reads. The v0.1.1 stage runner is retired. See [CHANGELOG.md](CHANGELOG.md).
+> **Current release: v0.11.0** (2026-12-09). A change now has to answer "did the ranking move?": `run_benchmark.py` replays fixed tasks in `benchmarks/` through build → filter → properties → ranking and diffs them against recordings on every PR. One benchmark checks a chemical fact — RDKit clogP must rank eight aromatics like reported experimental logP (Kendall τ-b ≥ 0.6), read through a new read-only `fixture` provider for cited values. A nightly job runs the real-xTB tests, optimisation included. See [CHANGELOG.md](CHANGELOG.md).
+> Previous: **v0.10.0** (2026-12-09). Problems surface before approval, and falsified proxies stay falsified: `property_provider.py preflight` (new Step 7.5) lists properties nothing serves, candidates a provider would refuse (bad structure, charge contradicting the SMILES, impossible spin) and sources an experiment froze; `run --state` refuses a frozen proxy on every request, before the cache, so a value cached before the freeze cannot slip through. `DESIGN_LOOP_STATE.json` schema `1.4` adds `property_runs[]` (who answered, what was reused); 1.3 files still load. See [CHANGELOG.md](CHANGELOG.md).
+> Previous: **v0.9.0** (2026-12-08). Steps 8–9 get a script: new `property_provider.py` routes property requests to providers (RDKit, xTB) that stamp their own method and evidence level, refuses xTB results whose charge, spin or bond graph do not match the SMILES, caches by geometry (not by InChIKey) so two conformers never share a number, and writes `ROUND_N_XTB_RESULTS.csv` in the layout Step 9.5 reads. The v0.1.1 stage runner is retired. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.8.0** (2026-12-05). Bench-ready determinism: new `state_manager.py` (schema `1.3`, SMARTS validation, automatic `loop_calibration`, and calibrated-deference `invalidated_proxies[]`), `synthesis_gate_helper.py` (stock matching, byproduct Δm/z & ΔcLogP purification warnings, `ROUND_N_BENCH_HANDOFF.md`), `nmr_verify.py` (differential diagnostic peaks & experimental peak matching), BigSMILES + polymerization-route guards in `build_candidates.py`, `ROUND_N_EXTERNAL_EVIDENCE.csv` audit slot, polymer examples, and `--target codex|claude|agents|all` installer support. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.7.0** (2026-11-29). A readable-polymer release: polymer candidates are stored as repeat units plus metadata (topology, ratio, DP, end groups, optional BigSMILES) instead of one long-chain SMILES, and the gallery opens each polymer with a colour-matched topology bead bar, parameter badges and one `[ ]n`-bracketed drawing per repeat unit. `--polymer-3d` adds a trimer/pentamer 3D view with the main chain highlighted. See [CHANGELOG.md](CHANGELOG.md).
 > Previous: **v0.6.0** (2026-11-20). A selectable-reviewer release: the skill never reviews its own candidates, and now you choose who does — Gemini, Codex, Antigravity, DeepSeek or a manual hand-off, directly or as a separate agent session through Agent HUD. The choice is made once (`reviewer.json` or `-- reviewer: …`), a reviewer from the executor's own model family is refused, a backup is used only when the failure proves nothing ran, and every attempt is recorded. At Steps 3.5 and 9.5 the executor may answer the reviewer's critique twice in the same session; the reviewer has the last word. Set it up with [REVIEWER_SETUP.md](REVIEWER_SETUP.md). See [CHANGELOG.md](CHANGELOG.md).
@@ -23,12 +25,16 @@ AI agents: read [AGENT_GUIDE.md](AGENT_GUIDE.md) first. It is written for LLM co
 
 ## Project Status
 
-- Current release: `v0.9.0` — Steps 8–9 scripted: `property_provider.py` (RDKit / xTB providers, charge-spin-topology checks, geometry-keyed SQLite cache, schema-layout `ROUND_N_XTB_RESULTS.csv`); v0.1.1 stage runner retired
+- Current release: `v0.11.0` — benchmarks replayed on every PR (`run_benchmark.py`), a clogP-vs-experimental-logP rank check through a cited `fixture` provider, nightly real-xTB tests; builds on v0.9.0 (scripted Steps 8–9) and v0.10.0 (preflight, frozen proxies)
 - Repo focus: modular agent skill for Zotero-grounded, adversarially reviewed molecular design
 - Release notes: [CHANGELOG.md](CHANGELOG.md) | [CHANGELOG.zh-CN.md](CHANGELOG.zh-CN.md)
 - Share-package scope: [SHARE_PACKAGE.md](SHARE_PACKAGE.md) | [SHARE_PACKAGE.zh-CN.md](SHARE_PACKAGE.zh-CN.md)
 
 ## Release Track
+
+**v0.11.0** (2026-12-09) — Benchmarks. The per-script tests catch a broken function, not a change that quietly reorders the candidates. `scripts/run_benchmark.py` replays fixed tasks under `benchmarks/` through the steps that need no LLM — build (3), filter (4), properties (8–9), ranking diagnostics (11) — and diffs a summary against a recorded `expected_summary.json`; the PR test job runs `--check` on all of them. `electronics_series` tests the pipeline (real RDKit descriptors, stub frontier orbitals). `logp_reference` tests one chemical fact: RDKit Crippen clogP must rank eight simple aromatics like reported experimental logP (τ-b 0.79 recorded, floor 0.6); a failed chemistry check fails the run even without `--check` and cannot be recorded. Reference values come through a new read-only `fixture` provider (`论文时期结论`): every row needs a source, unverified rows carry `未核原文` with the number, and editing the table invalidates its cache. A new `xtb-nightly` workflow installs conda-forge `xtb` and runs the real-binary tests, optimisation included, outside the PR gate.
+
+**v0.10.0** (2026-12-09) — Preflight and calibrated deference, enforced. v0.9.0 made the calculation a request; this release checks the request before approval and keeps falsified proxies out of it. `property_provider.py preflight` (Step 7.5, before the Step 7 question) prints the routing of every requested property and lists blockers: properties no provider serves (un-evidenced objectives), candidates a provider would refuse (unparseable, missing column, `charge` contradicting the SMILES, a multiplicity the electron count does not allow), a missing xTB, and sources frozen in `invalidated_proxies[]` with the experiment that froze them. `run --state` refuses frozen sources on every request against the current state and before the cache (a round-1 cached value cannot outlive a round-3 freeze); `demoted` sources compute but are labelled and cannot raise a score. Proxy names match exactly, never by substring. `state_manager.py` moves to schema `1.4` with `property_runs[]`, ingested from `run --runs-json`; schema 1.3 files load and upgrade on the next write, and stub runs are refused. A regression test pins Step 11's behaviour when a whole score column is unknown.
 
 **v0.9.0** (2026-12-08) — Steps 8–9 scripted. xTB was the last calculation the model ran by hand, so a failed job could reach the table as a number, every round recomputed the same fragments, and an optimisation that moved a proton was reported under the original name. `scripts/property_provider.py` turns the step into a request: providers declare what they serve, what they need and their evidence level; the xTB provider derives charge and multiplicity from the SMILES and refuses contradictions, requires a converged optimisation, and fails any result whose bond graph changed; results are cached in SQLite keyed by geometry digest, charge, spin, method, parameters and xTB version (geometry-free descriptors by canonical SMILES), failures are retried rather than served, and every job keeps its raw output. It writes `ROUND_N_XTB_RESULTS.csv` in the layout `build_gemini_inputs.py` reads, with a test that the Step 9.5 packet finds every core column. The logic lives in a `property_providers/` package rather than one script. `molecule-design-stage-src/` is removed.
 
@@ -112,6 +118,8 @@ python3 -m pytest molecule-design-loop/scripts
 
 ## What's New
 
+- **2026-12-09** — v0.11.0: benchmarks on every PR, clogP-vs-experimental-logP rank check via a cited `fixture` provider, nightly real-xTB tests. See [CHANGELOG.md](CHANGELOG.md).
+- **2026-12-09** — v0.10.0: Step 7.5 preflight, frozen proxies refused before the cache, schema `1.4` `property_runs[]`. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-12-08** — v0.9.0: Steps 8–9 scripted — `property_provider.py` (RDKit / xTB providers, charge-spin-topology checks, geometry-keyed cache); v0.1.1 stage runner retired. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-12-05** — v0.8.0: bench-ready determinism — `state_manager.py` (schema `1.3`), `synthesis_gate_helper.py` + `ROUND_N_BENCH_HANDOFF.md`, `nmr_verify.py`, BigSMILES + polymerization-route guards, external evidence audit slot, polymer examples, and `--target codex|claude|agents|all`. See [CHANGELOG.md](CHANGELOG.md).
 - **2026-11-29** — v0.7.0: readable polymers — repeat units + metadata, topology bead bar, bracketed monomer cards, optional 3D oligomer view. See [CHANGELOG.md](CHANGELOG.md).
@@ -236,7 +244,8 @@ Bundled helpers inside `molecule-design-loop/`:
 - `scripts/rdkit_filter_candidates.py`
 - `scripts/render_candidate_gallery.py`
 - `scripts/provenance.py` — per-round snapshot and verify of the skill files
-- `scripts/property_provider.py` + `scripts/property_providers/` — Steps 8–9: RDKit / xTB providers, charge-spin-topology checks, geometry-keyed result cache
+- `scripts/run_benchmark.py` + `benchmarks/` — maintenance: replay fixed tasks and diff against recordings (run in CI)
+- `scripts/property_provider.py` + `scripts/property_providers/` — Steps 7.5–9: preflight, frozen-proxy refusal, RDKit / xTB providers, charge-spin-topology checks, geometry-keyed result cache
 - `scripts/reviewer_route.py` — pick the reviewer / search backend (direct or through Agent HUD), safe fallback, independence check
 - `references/reviewer-selection-protocol.md` — Step 0: choosing reviewers, Agent HUD calls, the rebuttal exchange
 - `references/run-integrity-protocol.md` — read-only skill, change requests, provenance
@@ -302,6 +311,7 @@ with **[REVIEWER_SETUP.md](REVIEWER_SETUP.md)**; the rules are in
 ├── AGENT_GUIDE.md
 ├── CONTRIBUTING.md
 ├── CONTRIBUTING_CN.md
+├── benchmarks/
 ├── examples/
 ├── molecule-design-loop/
 ├── optional-skills/

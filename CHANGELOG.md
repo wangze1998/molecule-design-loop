@@ -4,6 +4,93 @@ All notable changes to `molecule-design-loop` will be tracked in this file.
 
 ---
 
+## v0.11.0 — 2026-12-09
+
+Benchmarks. The per-script tests catch a broken function; they do not catch a
+change that quietly reorders the candidates. This release adds fixed tasks with
+recorded answers, replayed on every pull request.
+
+### Added
+
+- **`scripts/run_benchmark.py`** (`--benchmark DIR | --all`, `--check`,
+  `--update`). Replays build (3), filter (4), properties (8–9) and ranking
+  diagnostics (11) for a task under `benchmarks/` and diffs a summary against
+  its `expected_summary.json`. The summary leaves out quantities that drift
+  between machines or RDKit versions (QED, SA score, tool versions, paths) and
+  rounds decimals, so a diff means behaviour. `test_run_benchmark.py` runs
+  `--all --check`, so the PR test job fails when a recording moves unexplained.
+- **`benchmarks/electronics_series`** — four N-methylbenzamides; tests the
+  pipeline (real RDKit descriptors, stub frontier orbitals, dominance and
+  control handling).
+- **`benchmarks/logp_reference`** — eight simple aromatics; checks one chemical
+  fact: RDKit Crippen clogP ranks them like reported experimental logP
+  (Kendall τ-b 0.786 recorded, floor 0.6). A failed check fails the run even
+  without `--check`, and `--update` refuses to record it.
+- **`fixture` provider** (`property_providers/fixture_provider.py`, evidence
+  level `论文时期结论`): read-only values from a cited CSV. A row without a
+  source refuses the table; duplicates are refused; rows match on canonical
+  SMILES; `verified: no` rows carry `未核原文` in their detail; the table digest
+  is the tool version, so an edit invalidates its cache. `--fixture` on
+  `preflight` and `run`.
+- **`.github/workflows/xtb-nightly.yml`** — installs conda-forge `xtb` and runs
+  the suite with `XTB_OPT_TESTS=1`, including a real optimisation that must
+  converge and keep its bonds. Not part of the PR gate.
+- `benchmarks/README.md`; `CONTRIBUTING*` explain `pytest` and when to
+  re-record.
+
+### Note
+
+- The `logp_reference` values are classic compilation values, checked by the
+  maintainer before release and marked `verified: yes`.
+
+### Changed
+
+- `SKILL.md` names `run_benchmark.py` as maintenance, not a design step.
+
+---
+
+## v0.10.0 — 2026-12-09
+
+Preflight and calibrated deference, enforced. v0.9.0 made the calculation a
+request; this release checks the request before the user is asked to approve
+it, and keeps proxies an experiment falsified out of it.
+
+### Added
+
+- **`property_provider.py preflight`** (new Step 7.5, run before the Step 7
+  question). Writes `ROUND_N_PREFLIGHT.md`: a routing table (property →
+  provider, method, tool version, evidence level, gate) and blockers —
+  properties no provider serves, candidates a provider would refuse
+  (unparseable, missing column, `charge` contradicting the SMILES, a
+  multiplicity the electron count does not allow, embedding failure), xTB not
+  available, and frozen sources with their evidence and replacement hypothesis.
+  Demoted sources are notes. No calculation runs. `--strict` exits 2.
+- **Frozen-proxy refusal** in `run --state`. A property whose provider, method
+  or name matches an `invalidated_proxies[]` entry with status `frozen` is
+  refused, checked against the current state on every request and before the
+  cache — a value cached before the freeze cannot be served after it.
+  `--ignore-frozen` records refused rows (`cache=refused_frozen`) instead of
+  stopping. `demoted` sources compute with `gate=demoted:<id>` and a note that
+  they cannot raise a score. Names match exactly, never by substring
+  (`property_providers/state.py`).
+- **Schema 1.4**: `property_runs[]` in `DESIGN_LOOP_STATE.json` (property,
+  provider, method, tool version, evidence level, cache hits, computed,
+  failed). `state_manager.py record-round --property-runs-json` ingests the
+  `run --runs-json` summary; `--property-run` takes one entry. Stub runs are
+  refused. Schema 1.3 files verify unchanged and upgrade on the next write.
+- `gate` column in `ROUND_N_PROPERTIES.csv`.
+- Tests: frozen value cached before the freeze is refused after it; demoted
+  labelling; exact-name matching; every preflight blocker; 1.3 → 1.4 upgrade is
+  idempotent; Step 11 with a whole score column `unknown` degrades to
+  `not_assessed` instead of failing.
+
+### Changed
+
+- `SKILL.md` adds Step 7.5; Step 9 passes `--state`. `design-loop-state-schema.md`,
+  `property-provider-protocol.md` and `AGENT_GUIDE.md` updated.
+
+---
+
 ## v0.9.0 — 2026-12-08
 
 Steps 8–9 scripted. xTB was the last calculation the model ran by hand: a failed

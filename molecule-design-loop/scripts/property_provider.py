@@ -25,15 +25,30 @@ Outputs
 
 Subcommands
 -----------
-  list    Show providers, what they serve, what they need, their evidence level
-  run     Compute (or reuse) properties
-  cache   Inspect or prune the result cache
+  list       Show providers, what they serve, what they need, their evidence level
+  preflight  Before Step 7: unserved properties, missing inputs, impossible charge
+             or spin, frozen proxies -> ROUND_N_PREFLIGHT.md
+  run        Compute (or reuse) properties
+  cache      Inspect or prune the result cache
+
+Frozen proxies
+--------------
+With ``--state``, a property whose provider, method or name matches an
+``invalidated_proxies`` entry with status ``frozen`` is refused, checked against
+the current state on every request and before the cache, so a value cached
+before the freeze cannot slip through. ``demoted`` entries still compute but the
+value is marked in the ``gate`` column.
 
 Usage
 -----
   property_provider.py list
+  property_provider.py preflight --candidates ROUND_1_FILTERED.csv \\
+      --properties homo_lumo_gap,dipole --provider xtb \\
+      --state molecule-design-stage/DESIGN_LOOP_STATE.json \\
+      --out molecule-design-stage/ROUND_1_PREFLIGHT.md
   property_provider.py run --candidates ROUND_1_FILTERED.csv \\
       --properties total_energy,homo_lumo_gap,dipole,opt_status --provider xtb \\
+      --state molecule-design-stage/DESIGN_LOOP_STATE.json \\
       --cache molecule-design-stage/property_cache.sqlite \\
       --jobs-dir molecule-design-stage/xtb_jobs \\
       --out molecule-design-stage/ROUND_1_PROPERTIES.csv \\
@@ -58,11 +73,12 @@ from property_providers.base import (STATUS_FAIL, STATUS_NOT_RUN, STATUS_OK,  # 
                                      STATUS_UNKNOWN, ProviderError, canonical_identity,
                                      skill_version)
 from property_providers.cache import ResultCache, cache_key, utc_now  # noqa: E402
+from property_providers.state import gate, load_proxies  # noqa: E402
 
 PROPERTY_COLUMNS = [
     "candidate_id", "canonical_smiles", "inchikey", "property", "value", "status",
     "provider", "method", "params_hash", "tool_version", "geometry_key",
-    "evidence_level", "cache", "skill_version", "detail",
+    "evidence_level", "gate", "cache", "skill_version", "detail",
 ]
 
 # ROUND_N_XTB_RESULTS.csv, as references/candidate_schema.md requires it.
@@ -107,6 +123,14 @@ def build_providers(args) -> dict:
             raise SystemExit(
                 f"provider {name!r} fabricates numbers and is not evidence; pass --allow-stub "
                 "to use it (tests and benchmarks only, never a design round)")
+        if name == "fixture":
+            if not getattr(args, "fixture", None):
+                raise SystemExit("the fixture provider needs --fixture <table.csv>")
+            try:
+                providers[name] = cls(path=args.fixture)
+            except ProviderError as exc:
+                raise SystemExit(f"fixture table refused: {exc}")
+            continue
         if name == "xtb":
             params = {"gfn": args.gfn, "opt": None if args.opt == "none" else args.opt,
                       "solvent": args.solvent or None, "embed_seed": args.embed_seed}
@@ -131,8 +155,9 @@ def route(properties: list[str], providers: dict) -> tuple[dict, list[str]]:
 
 
 def property_row(cid, identity, inchikey, prop, inst, version, *, value="", status,
-                 detail, cache, geometry_key="", evidence=None, tool_version=None):
+                 detail, cache, geometry_key="", evidence=None, tool_version=None, gate_label=""):
     return {
+        "gate": gate_label,
         "candidate_id": cid, "canonical_smiles": identity, "inchikey": inchikey,
         "property": prop, "value": value if status == STATUS_OK else "", "status": status,
         "provider": inst.name, "method": inst.method, "params_hash": inst.params_hash,
@@ -142,8 +167,19 @@ def property_row(cid, identity, inchikey, prop, inst, version, *, value="", stat
     }
 
 
-def run_candidates(rows, assignments, providers, cache, version, refresh=False):
-    """Yield (property_rows, extras) for every candidate. extras[provider] = dict."""
+def gate_label(entry: dict | None) -> str:
+    if not entry:
+        return ""
+    return f"{entry['status'].strip()}:{entry.get('proxy_id', entry['proxy_name'])}"
+
+
+def run_candidates(rows, assignments, providers, cache, version, refresh=False, gates=None):
+    """Yield (cid, row, property_rows, extras) for every candidate.
+
+    `gates` maps (provider, property) -> invalidated_proxies entry. A frozen
+    property is refused here, before the cache is consulted.
+    """
+    gates = gates or {}
     for row in rows:
         cid = row.get("candidate_id") or row.get("id") or ""
         out, extras = [], {}
@@ -158,8 +194,21 @@ def run_candidates(rows, assignments, providers, cache, version, refresh=False):
             continue
         work_row = dict(row, _identity=identity)
 
-        for name, props in assignments.items():
+        for name, all_props in assignments.items():
             inst = providers[name]
+            props = []
+            for prop in all_props:
+                entry = gates.get((name, prop))
+                if entry and entry["status"].strip() == "frozen":
+                    out.append(property_row(
+                        cid, identity, inchikey, prop, inst, version, status=STATUS_NOT_RUN,
+                        cache="refused_frozen", gate_label=gate_label(entry),
+                        detail=f"proxy frozen by experiment: {entry.get('reason', '')} "
+                               f"({entry.get('evidence_ref', '')})"))
+                else:
+                    props.append(prop)
+            if not props:
+                continue
             missing = sorted(c for c in inst.requires if not (row.get(c) or "").strip())
             if missing:
                 for prop in props:
@@ -193,7 +242,8 @@ def run_candidates(rows, assignments, providers, cache, version, refresh=False):
                                             detail=hit["detail"], cache="hit",
                                             geometry_key=hit["geometry_key"],
                                             evidence=hit["evidence_level"],
-                                            tool_version=hit["tool_version"]))
+                                            tool_version=hit["tool_version"],
+                                            gate_label=gate_label(gates.get((name, prop)))))
                 extras[name] = json.loads(next(iter(hits.values()))["extra_json"] or "{}")
                 extras[name]["cache"] = "hit"
                 continue
@@ -212,7 +262,8 @@ def run_candidates(rows, assignments, providers, cache, version, refresh=False):
                     prop, ("", STATUS_UNKNOWN, "provider gave no answer"))
                 record = property_row(cid, identity, inchikey, prop, inst, version, value=value,
                                       status=status, detail=detail, cache=state,
-                                      geometry_key=answer.geometry_key)
+                                      geometry_key=answer.geometry_key,
+                                      gate_label=gate_label(gates.get((name, prop))))
                 out.append(record)
                 if cache.enabled and answer.cacheable:
                     cache.put(keys[prop], {
@@ -254,6 +305,8 @@ def xtb_result_row(cid, candidate, rows, extra) -> dict:
             out[column] = r["value"]
         if r["status"] != STATUS_OK:
             notes.append(f"{r['property']}: {r['status']} ({r['detail']})")
+        elif r.get("gate", "").startswith("demoted"):
+            notes.append(f"{r['property']}: {r['gate']} (low confidence; cannot raise a score)")
     out["notes"] = "; ".join(dict.fromkeys(notes))
     for column in POLYMER_PASSTHROUGH:
         if candidate.get(column):
@@ -279,7 +332,8 @@ def cmd_list(args) -> int:
     for name in sorted(PROVIDER_CLASSES):
         cls = PROVIDER_CLASSES[name]
         print(name)
-        print(f"  provides           : {', '.join(sorted(cls.provides))}")
+        provides = ", ".join(sorted(cls.provides)) or "whatever its --fixture table holds"
+        print(f"  provides           : {provides}")
         print(f"  requires           : {', '.join(sorted(cls.requires))}")
         print(f"  evidence_level     : {cls.evidence_level}")
         print(f"  geometry_dependent : {'yes' if cls.geometry_dependent else 'no'}")
@@ -296,12 +350,22 @@ def cmd_run(args) -> int:
         raise SystemExit(f"no listed provider serves: {', '.join(unserved)} "
                          f"(providers: {', '.join(providers)}); see `list`")
 
+    gates = resolve_gates(assignments, providers, load_proxies(args.state))
+    frozen = sorted(f"{p} ({e.get('proxy_id', e['proxy_name'])})"
+                    for (n, p), e in gates.items() if e["status"].strip() == "frozen")
+    if frozen and not args.ignore_frozen:
+        raise SystemExit(
+            "refusing: these properties route to a proxy an experiment froze: "
+            + ", ".join(frozen) + ". Route them to another provider, drop them, or pass "
+            "--ignore-frozen to record them as refused rows. Run `preflight` for details.")
+
     cache = ResultCache(args.cache, reuse_failed=args.reuse_failed)
     version = skill_version(Path(__file__))
     all_rows, xtb_rows = [], []
-    counts = {"hit": 0, "miss": 0, "bypass_unverified": 0, "off": 0, "skipped": 0}
+    counts = {"hit": 0, "miss": 0, "bypass_unverified": 0, "off": 0, "skipped": 0,
+              "refused_frozen": 0}
     for cid, candidate, prop_rows, extras in run_candidates(
-            rows, assignments, providers, cache, version, refresh=args.refresh):
+            rows, assignments, providers, cache, version, refresh=args.refresh, gates=gates):
         all_rows.extend(prop_rows)
         for r in prop_rows:
             counts[r["cache"]] = counts.get(r["cache"], 0) + 1
@@ -345,6 +409,104 @@ def cmd_run(args) -> int:
     return 0
 
 
+def resolve_gates(assignments, providers, proxies) -> dict:
+    gates = {}
+    for name, props in assignments.items():
+        for prop in props:
+            entry = gate(proxies, name, providers[name].method, prop)
+            if entry:
+                gates[(name, prop)] = entry
+    return gates
+
+
+def cmd_preflight(args) -> int:
+    """Everything that would make Steps 8-9 fail or mislead, found before Step 7."""
+    rows = read_rows(args.candidates)
+    properties = split_list(args.properties)
+    providers = build_providers(args)
+    assignments, unserved = route(properties, providers)
+    gates = resolve_gates(assignments, providers, load_proxies(args.state))
+
+    lines = [
+        "# Property preflight", "",
+        f"- candidates: `{Path(args.candidates).name}` ({len(rows)} rows)",
+        f"- requested properties: {', '.join(properties)}",
+        f"- providers, in priority order: {', '.join(providers)}",
+        f"- skill version: {skill_version(Path(__file__))}",
+        f"- state: `{Path(args.state).name}`" if args.state else "- state: none given (frozen proxies not checked)",
+        "", "## Routing", "",
+        "| property | provider | method | tool version | evidence level | gate |",
+        "|---|---|---|---|---|---|",
+    ]
+    for prop in properties:
+        name = next((n for n, ps in assignments.items() if prop in ps), None)
+        if name is None:
+            lines.append(f"| {prop} | **none** | — | — | — | — |")
+            continue
+        inst = providers[name]
+        lines.append(f"| {prop} | {name} | {inst.method} | {inst.tool_version} | "
+                     f"{inst.evidence_level} | {gate_label(gates.get((name, prop))) or '—'} |")
+
+    blockers, notes = [], []
+    if unserved:
+        blockers.append(f"**No provider** serves {', '.join(unserved)}. Add a provider or drop "
+                        "the property; an objective nothing can evidence must be declared as "
+                        "un-evidenced in DESIGN_REPORT.md.")
+    for (name, prop), entry in sorted(gates.items()):
+        text = (f"`{prop}` from `{name}` matches `invalidated_proxies` entry "
+                f"`{entry.get('proxy_id', '?')}` ({entry['status'].strip()}). Reason: "
+                f"{entry.get('reason', '')} Evidence: {entry.get('evidence_ref', '')}. "
+                f"Replacement hypothesis: {entry.get('replacement_hypothesis', '')}")
+        (blockers if entry["status"].strip() == "frozen" else notes).append(
+            ("**Frozen source**: " if entry["status"].strip() == "frozen" else "Demoted source: ")
+            + text)
+    if "xtb" in assignments and providers["xtb"].tool_version == "unavailable":
+        blockers.append("**xtb is not available** (no binary on PATH or at --xtb-binary): every "
+                        "xTB property would be `not_run`.")
+
+    per_candidate = []
+    for row in rows:
+        cid = row.get("candidate_id") or row.get("id") or "?"
+        try:
+            canonical_identity(row.get("smiles", ""))
+        except ProviderError as exc:
+            per_candidate.append((cid, "structure", str(exc)))
+            continue
+        for name in assignments:
+            inst = providers[name]
+            missing = sorted(c for c in inst.requires if not (row.get(c) or "").strip())
+            if missing:
+                per_candidate.append((cid, name, f"lacks {', '.join(missing)}"))
+                continue
+            try:
+                inst.cache_basis(dict(row))
+            except ProviderError as exc:
+                per_candidate.append((cid, name, str(exc)))
+    if per_candidate:
+        blockers.append(f"**{len(per_candidate)} candidate problem(s)** a provider would refuse "
+                        "(listed below). Fix the structure or the column before approval.")
+
+    lines += ["", "## Blockers", ""]
+    lines += [f"- {b}" for b in blockers] or ["None."]
+    if notes:
+        lines += ["", "## Notes", ""] + [f"- {n}" for n in notes]
+    if per_candidate:
+        lines += ["", "## Candidates", "", "| candidate | provider | problem |", "|---|---|---|"]
+        for cid, name, problem in per_candidate[: args.max_rows]:
+            lines.append(f"| {cid} | {name} | {problem} |")
+        if len(per_candidate) > args.max_rows:
+            lines.append(f"| … | | {len(per_candidate) - args.max_rows} more |")
+
+    text = "\n".join(lines) + "\n"
+    if args.out:
+        Path(args.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(args.out).write_text(text, encoding="utf-8")
+        print(f"wrote {args.out}: {len(blockers)} blocker(s), {len(notes)} note(s)")
+    else:
+        print(text, end="")
+    return 2 if (blockers and args.strict) else 0
+
+
 def cmd_cache(args) -> int:
     cache = ResultCache(args.cache)
     if args.purge or args.purge_status or args.purge_provider:
@@ -361,11 +523,22 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
     sub.add_parser("list", help="show providers").set_defaults(func=cmd_list)
 
+    pre = sub.add_parser("preflight", help="find blockers before Step 7")
     p = sub.add_parser("run", help="compute or reuse properties")
-    p.add_argument("--candidates", required=True, help="candidates or filtered CSV")
-    p.add_argument("--properties", required=True, help="comma-separated property names")
-    p.add_argument("--provider", help="comma-separated providers in priority order (default rdkit,xtb)")
-    p.add_argument("--allow-stub", action="store_true", help="permit the fabricated stub provider")
+    for q in (pre, p):
+        q.add_argument("--candidates", required=True, help="candidates or filtered CSV")
+        q.add_argument("--properties", required=True, help="comma-separated property names")
+        q.add_argument("--provider",
+                       help="comma-separated providers in priority order (default rdkit,xtb)")
+        q.add_argument("--allow-stub", action="store_true",
+                       help="permit the fabricated stub provider")
+        q.add_argument("--state", help="DESIGN_LOOP_STATE.json, to honour invalidated_proxies")
+        q.add_argument("--fixture", help="cited value table for the fixture provider")
+    pre.add_argument("--out", help="write ROUND_N_PREFLIGHT.md here (default: stdout)")
+    pre.add_argument("--strict", action="store_true", help="exit 2 when there is a blocker")
+    pre.add_argument("--max-rows", type=int, default=40, help="candidate problems listed")
+    p.add_argument("--ignore-frozen", action="store_true",
+                   help="record frozen-proxy properties as refused rows instead of stopping")
     p.add_argument("--cache", help="SQLite result cache; omit to disable reuse")
     p.add_argument("--refresh", action="store_true", help="recompute and overwrite cache entries")
     p.add_argument("--reuse-failed", action="store_true",
@@ -373,15 +546,18 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", required=True, help="ROUND_N_PROPERTIES.csv (one row per value)")
     p.add_argument("--xtb-results", help="also write ROUND_N_XTB_RESULTS.csv in the schema layout")
     p.add_argument("--runs-json", help="also write a per-property run summary")
-    g = p.add_argument_group("xtb provider")
-    g.add_argument("--xtb-binary", help="path to xtb (default: first on PATH)")
-    g.add_argument("--jobs-dir", help="keep each job's input, output and geometry here")
-    g.add_argument("--timeout", type=float, default=1800.0, help="seconds per molecule")
-    g.add_argument("--gfn", type=int, default=2, choices=(0, 1, 2))
-    g.add_argument("--opt", default="normal",
-                   help="optimisation level (crude ... vtight), or 'none' for a single point")
-    g.add_argument("--solvent", help="ALPB solvent name; omit for gas phase")
-    g.add_argument("--embed-seed", type=int, default=61453, help="ETKDG seed (part of the cache key)")
+    for q in (pre, p):
+        g = q.add_argument_group("xtb provider")
+        g.add_argument("--xtb-binary", help="path to xtb (default: first on PATH)")
+        g.add_argument("--jobs-dir", help="keep each job's input, output and geometry here")
+        g.add_argument("--timeout", type=float, default=1800.0, help="seconds per molecule")
+        g.add_argument("--gfn", type=int, default=2, choices=(0, 1, 2))
+        g.add_argument("--opt", default="normal",
+                       help="optimisation level (crude ... vtight), or 'none' for a single point")
+        g.add_argument("--solvent", help="ALPB solvent name; omit for gas phase")
+        g.add_argument("--embed-seed", type=int, default=61453,
+                       help="ETKDG seed (part of the cache key)")
+    pre.set_defaults(func=cmd_preflight)
     p.set_defaults(func=cmd_run)
 
     c = sub.add_parser("cache", help="inspect or prune the result cache")

@@ -92,8 +92,9 @@ One integrity rule belongs here too, because it is about what you may touch:
 - `molecule-design-loop/scripts/provenance.py` — snapshot / verify / diff of the skill files, spec and environment a round ran on; stdlib only
 - `molecule-design-loop/scripts/synthesis_gate_helper.py` — validate Step 5 gate enums, match stock building blocks, compute byproduct Δm/z & ΔcLogP purification risks, and emit `ROUND_N_BENCH_HANDOFF.md`
 - `molecule-design-loop/scripts/nmr_verify.py` — validate Step 9.7 diagnostic peaks and compare predicted vs experimental NMR peak lists (stdlib only)
-- `molecule-design-loop/scripts/state_manager.py` — validate `killed_motifs[].smarts`, compute `loop_calibration`, and record `invalidated_proxies[]` in `DESIGN_LOOP_STATE.json`
-- `molecule-design-loop/scripts/property_provider.py` (+ `scripts/property_providers/`) — Steps 8–9: route property requests to RDKit / xTB providers, check xTB charge, spin, convergence and bond graph, cache by geometry, write `ROUND_N_XTB_RESULTS.csv` in the schema layout
+- `molecule-design-loop/scripts/state_manager.py` — validate `killed_motifs[].smarts`, compute `loop_calibration`, and record `invalidated_proxies[]` / `property_runs[]` (schema 1.4) in `DESIGN_LOOP_STATE.json`
+- `molecule-design-loop/scripts/property_provider.py` (+ `scripts/property_providers/`) — Steps 7.5–9: preflight (unserved properties, refused candidates, frozen proxies); route property requests to RDKit / xTB providers, check xTB charge, spin, convergence and bond graph, cache by geometry, write `ROUND_N_XTB_RESULTS.csv` in the schema layout; a `fixture` provider reads cited reference values
+- `molecule-design-loop/scripts/run_benchmark.py` — maintenance only: replay `benchmarks/` (deterministic steps, stub + RDKit + cited fixture values) and diff against the recordings. Not part of a design round
 - `molecule-design-loop/references/candidate_schema.md` — candidate CSV contract + generation rules
 - `molecule-design-loop/references/design-loop-state-schema.md` — `DESIGN_LOOP_STATE.json` cross-round memory contract
 - `molecule-design-loop/templates/design_spec_template.md` — design brief template
@@ -119,7 +120,7 @@ Reference protocols in `molecule-design-loop/references/`:
 | `design-loop-state-schema.md` | 1/3/4/12/13 — `DESIGN_LOOP_STATE.json` cross-round memory, `loop_calibration`, `provenance`, `change_requests` |
 | `polymer-design-mode.md` | polymer/material branch |
 | `xtb-integrity-rules.md` | xTB recording requirements |
-| `property-provider-protocol.md` | 8–9 — property requests, providers, xTB fidelity checks, geometry-keyed cache |
+| `property-provider-protocol.md` | 7.5–9 — preflight, frozen proxies, property requests, providers, xTB fidelity checks, geometry-keyed cache |
 | `run-integrity-protocol.md` | 3/7/11/12 — read-only skill, change requests, provenance snapshot and verify |
 
 ## Output Contract
@@ -167,8 +168,8 @@ Prefer a project-local `molecule-design-stage/` directory with:
 8. Run synthesis-feasibility gate (Step 5) via `synthesis_gate_helper.py`, verifying enums, matching `available_building_blocks[]`, flagging byproduct Δm/z & ΔcLogP co-elution/shared-chromophore risks, and emitting `ROUND_N_BENCH_HANDOFF.md`.
 9. Run novelty check (Step 5.5).
 10. Render `ROUND_N_CANDIDATE_GALLERY.html`.
-11. Run `provenance.py verify` and show the result, then pause for explicit user approval before any xTB run.
-12. Run xTB only on approved candidates, through `property_provider.py run --xtb-results` (never type an xTB number into a round file).
+11. Run `property_provider.py preflight --state …` (Step 7.5) and `provenance.py verify`, show both, then pause for explicit user approval before any xTB run.
+12. Run xTB only on approved candidates, through `property_provider.py run --state … --xtb-results … --runs-json …` (never type an xTB number into a round file), and record the runs with `state_manager.py record-round --property-runs-json`.
 13. Run result-to-claim audit (Step 9.5) — mandatory when xTB ran, `ROUND_N_EXTERNAL_EVIDENCE.csv` is present, OR a design objective is one the loop cannot evidence.
 14. Run NMR prediction/verification if requested (Step 9.7) using `nmr_verify.py` (`diagnostic_vs_byproduct` required when Step 5 flagged isomer/co-elution risk).
 15. Ingest experimental feedback if available.

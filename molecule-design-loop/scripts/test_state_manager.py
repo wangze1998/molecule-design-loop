@@ -27,7 +27,7 @@ class TestStateManager(unittest.TestCase):
             run_cli("init", "--out", state, "--mode", "polymer", "--max-rounds", "4")
             with open(state, encoding="utf-8") as handle:
                 data = json.load(handle)
-            self.assertEqual(data["schema_version"], "1.3")
+            self.assertEqual(data["schema_version"], "1.4")
             self.assertEqual(data["design_mode"], "polymer")
             self.assertEqual(data["max_rounds"], 4)
             self.assertEqual(data["invalidated_proxies"], [])
@@ -235,3 +235,79 @@ class TestStateManager(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class TestPropertyRuns(unittest.TestCase):
+    """Schema 1.4: who answered each property request, and how much was reused."""
+
+    V13 = {"schema_version": "1.3", "design_mode": "small_molecule", "current_round": 1,
+           "max_rounds": 3, "killed_motifs": [], "failed_reactions": [],
+           "available_building_blocks": [], "successful_moves": [],
+           "scaffold_families_explored": [], "evidence_gaps": [], "hypotheses_to_revisit": [],
+           "invalidated_proxies": [], "experimental_endpoints": [],
+           "loop_calibration": {"rounds": [], "prediction_vs_outcome": [], "known_bias": [],
+                                "calibration_summary": ""},
+           "provenance": [], "change_requests": [], "reviewer_routes": [], "notes": ""}
+
+    def write(self, tmp, data):
+        path = os.path.join(tmp, "DESIGN_LOOP_STATE.json")
+        with open(path, "w", encoding="utf-8") as handle:
+            json.dump(data, handle)
+        return path
+
+    def load(self, path):
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+
+    def test_a_schema_13_file_still_verifies(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            run_cli("verify", "--state", self.write(tmp, self.V13))
+
+    def test_record_round_upgrades_13_to_14_once_and_keeps_everything(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, dict(self.V13, notes="keep me"))
+            run_cli("record-round", "--state", path, "--round", "2")
+            first = self.load(path)
+            self.assertEqual(first["schema_version"], "1.4")
+            self.assertEqual(first["property_runs"], [])
+            self.assertEqual(first["notes"], "keep me")
+            run_cli("record-round", "--state", path, "--round", "2")
+            self.assertEqual(self.load(path)["property_runs"], [])
+            run_cli("verify", "--state", path)
+
+    def test_property_runs_json_from_the_provider_is_ingested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, self.V13)
+            runs = os.path.join(tmp, "ROUND_2_PROPERTY_RUNS.json")
+            with open(runs, "w", encoding="utf-8") as handle:
+                json.dump({"routes": [{"property": "dipole", "provider": "xtb",
+                                       "method": "GFN2-xTB/opt-normal",
+                                       "tool_version": "xtb-6.7.1", "evidence_level": "calc",
+                                       "cache_hits": 3, "computed": 7, "failed": 1}]}, handle)
+            run_cli("record-round", "--state", path, "--round", "2",
+                    "--property-runs-json", runs)
+            entry = self.load(path)["property_runs"][0]
+            self.assertEqual((entry["round"], entry["cache_hits"], entry["computed"]), (2, 3, 7))
+            run_cli("verify", "--state", path)
+
+    def test_a_stub_run_is_refused_in_design_state(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = self.write(tmp, self.V13)
+            proc = run_cli("record-round", "--state", path, "--round", "2", "--property-run",
+                           json.dumps({"property": "dipole", "provider": "stub", "method": "stub",
+                                       "evidence_level": "stub_not_evidence"}),
+                           expect_ok=False)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertIn("not evidence", proc.stdout + proc.stderr)
+
+    def test_verify_rejects_a_run_without_provider_or_with_a_negative_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for bad, word in (({"round": 1, "property": "d", "method": "m",
+                                "evidence_level": "e"}, "provider"),
+                              ({"round": 1, "property": "d", "provider": "x", "method": "m",
+                                "evidence_level": "e", "cache_hits": -1}, "cache_hits")):
+                with self.subTest(word=word):
+                    path = self.write(tmp, dict(self.V13, schema_version="1.4",
+                                                property_runs=[bad]))
+                    proc = run_cli("verify", "--state", path, expect_ok=False)
+                    self.assertIn(word, proc.stdout + proc.stderr)
